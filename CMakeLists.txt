@@ -1,0 +1,30 @@
+cmake_minimum_required(VERSION 3.24)
+project(HasuMotion VERSION 0.1.0 LANGUAGES CXX)
+include(VERSION.cmake)
+include(CTest)
+find_package(Qt6 6.8.2 EXACT REQUIRED COMPONENTS Quick QuickControls2 ShaderTools)
+qt_standard_project_setup(REQUIRES 6.8)
+set_source_files_properties(src/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+foreach(file Theme Spring Surface Action)
+    set_source_files_properties(src/${file}.qml PROPERTIES QT_RESOURCE_ALIAS ${file}.qml)
+endforeach()
+qt_add_library(hasu_motion STATIC)
+qt_add_qml_module(hasu_motion URI Hasu.Motion VERSION 1.0
+    OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/Hasu/Motion"
+    QML_FILES src/Theme.qml src/Spring.qml src/Surface.qml src/Action.qml)
+qt_add_shaders(hasu_motion motion_shaders PREFIX "/hasu/motion" BASE "${CMAKE_CURRENT_SOURCE_DIR}/assets"
+    FILES assets/glow.frag)
+qt_add_resources(hasu_motion motion_assets PREFIX "/hasu/motion" BASE assets FILES assets/mark.svg)
+add_library(Hasu::Motion ALIAS hasu_motionplugin)
+
+if(PROJECT_IS_TOP_LEVEL)
+    qt_add_executable(hasu-gallery gallery/main.cpp)
+    set_target_properties(hasu-gallery PROPERTIES QT_QML_MODULE_NO_IMPORT_SCAN TRUE)
+    qt_add_resources(hasu-gallery gallery PREFIX "/" BASE gallery FILES gallery/Main.qml)
+    target_link_libraries(hasu-gallery PRIVATE Hasu::Motion Qt6::Quick Qt6::QuickControls2)
+    if(BUILD_TESTING)
+        add_test(NAME motion_gallery COMMAND "${CMAKE_COMMAND}" "-DGALLERY=$<TARGET_FILE:hasu-gallery>"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/gallery.cmake")
+        set_tests_properties(motion_gallery PROPERTIES TIMEOUT 15)
+    endif()
+endif()
