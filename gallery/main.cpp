@@ -2,6 +2,7 @@
 #include <QQmlApplicationEngine>
 #include <QQuickWindow>
 #include <QTimer>
+#include <QVariantList>
 #include <QtQml/qqmlextensionplugin.h>
 
 Q_IMPORT_QML_PLUGIN(Hasu_MotionPlugin)
@@ -16,7 +17,16 @@ int main(int argc, char **argv) {
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
         if (!window)
             return 1;
-        QObject::connect(window, &QQuickWindow::frameSwapped, &app, &QCoreApplication::quit, Qt::QueuedConnection);
+        const int pageCount = window->property("pages").toList().size();
+        auto *pageIndex = new int(0);
+        QObject::connect(window, &QQuickWindow::frameSwapped, &app, [window, pageIndex, pageCount, &app]() {
+            if (*pageIndex + 1 < pageCount) {
+                ++(*pageIndex);
+                window->setProperty("currentPage", *pageIndex);
+            } else {
+                app.quit();
+            }
+        }, Qt::QueuedConnection);
         QTimer::singleShot(5000, &app, [&] { app.exit(2); });
     }
     return app.exec();
