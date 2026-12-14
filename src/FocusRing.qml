@@ -1,0 +1,62 @@
+import QtQuick
+
+Item {
+    id: root
+
+    property Item target: parent
+    property bool active: target
+        ? (target.visualFocus !== undefined ? target.visualFocus : target.activeFocus)
+        : false
+    property real radius: Theme.cornerMedium
+    property color color: Theme.accent
+    property color haloColor: Theme.accentSoft
+    property real strokeWidth: 3
+    property real outset: 4
+
+    x: target ? -outset : 0
+    y: target ? -outset : 0
+    width: target ? target.width + outset * 2 : 0
+    height: target ? target.height + outset * 2 : 0
+    z: 50
+
+    property real _progress: active ? 1.0 : 0.0
+    readonly property real _clamped: Math.max(0.0, Math.min(1.0, _progress))
+
+    visible: active || _progress > 0.01
+
+    Behavior on _progress {
+        enabled: Theme.motionEnabled
+        Spring { preset: "snappy" }
+    }
+
+    Connections {
+        target: Theme
+        function onMotionEnabledChanged() {
+            if (!Theme.motionEnabled)
+                root._progress = root.active ? 1.0 : 0.0
+        }
+    }
+
+    // Soft outer halo
+    Rectangle {
+        anchors.fill: parent
+        anchors.margins: -3
+        radius: root.radius + root.outset + 3
+        color: "transparent"
+        border.width: 4
+        border.color: root.haloColor
+        opacity: root._clamped * 0.75
+        scale: Theme.motionEnabled ? (0.94 + 0.06 * root._progress) : 1.0
+    }
+
+    // Crisp inner focus ring
+    Rectangle {
+        anchors.fill: parent
+        radius: root.radius + root.outset
+        color: "transparent"
+        border.width: root.strokeWidth
+        border.color: root.color
+        opacity: root._clamped
+        scale: Theme.motionEnabled ? (0.96 + 0.04 * root._progress) : 1.0
+    }
+}

@@ -1,8 +1,14 @@
 import QtQuick
 
 SpringAnimation {
-    readonly property bool enabled: !Theme.reducedMotion
-    spring: enabled ? 4.2 : 0
-    damping: enabled ? 0.34 : 1
+    id: root
+    property string preset: "expressive"
+    property real intensityScale: 1.0
+    readonly property bool enabled: Theme.motionEnabled
+    readonly property var _base: Theme.springPresetParams(preset)
+    readonly property var _scaled: Theme.scaledSpring(_base.spring * intensityScale, _base.damping)
+
+    spring: enabled ? _scaled.spring : 0
+    damping: enabled ? _scaled.damping : 1
     epsilon: 0.01
 }

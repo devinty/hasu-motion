@@ -1,0 +1,210 @@
+import QtQuick
+
+Item {
+    id: root
+
+    property string detent: "collapsed" // "collapsed" | "half" | "expanded"
+    property real collapsedHeight: 72
+    property real halfRatio: 0.48
+    property real expandedRatio: 0.88
+    property bool scrimEnabled: true
+    property string springPreset: "snappy"
+
+    default property alias contentData: bodyContainer.data
+
+    readonly property real halfHeight: Math.max(collapsedHeight + 40, height * halfRatio)
+    readonly property real expandedHeight: Math.max(halfHeight + 40, height * expandedRatio)
+    readonly property real currentHeight: heightSpring.value
+    readonly property real progress: {
+        var span = Math.max(1, expandedHeight - collapsedHeight)
+        return Math.max(0.0, Math.min(1.0, (heightSpring.value - collapsedHeight) / span))
+    }
+
+    property real _dragStartHeight: collapsedHeight
+    property real _lastVy: 0
+
+    function _heightForDetent(name) {
+        switch (name) {
+        case "expanded":
+            return expandedHeight
+        case "half":
+            return halfHeight
+        case "collapsed":
+        default:
+            return collapsedHeight
+        }
+    }
+
+    function openHalf() {
+        detent = "half"
+    }
+
+    function expand() {
+        detent = "expanded"
+    }
+
+    function collapse() {
+        detent = "collapsed"
+    }
+
+    function cycleDetent() {
+        if (detent === "collapsed")
+            detent = "half"
+        else if (detent === "half")
+            detent = "expanded"
+        else
+            detent = "collapsed"
+    }
+
+    readonly property real _targetHeight: _heightForDetent(detent)
+
+    SpringDynamics {
+        id: heightSpring
+        preset: root.springPreset
+        target: root._targetHeight
+    }
+
+    on_TargetHeightChanged: {
+        if (!dragHandler.active)
+            heightSpring.retarget(_targetHeight)
+    }
+
+    onHeightChanged: {
+        if (!dragHandler.active && !heightSpring.running)
+            heightSpring.snap(_targetHeight)
+    }
+
+    // Backdrop scrim
+    Rectangle {
+        anchors.fill: parent
+        color: Theme.scrim
+        opacity: root.scrimEnabled ? Math.min(1.0, root.progress * 1.35) : 0.0
+        visible: opacity > 0.01
+
+        TapHandler {
+            enabled: root.scrimEnabled && root.detent !== "collapsed"
+            onTapped: root.collapse()
+        }
+    }
+
+    // Sheet surface
+    Surface {
+        id: sheet
+        width: root.width
+        height: Math.max(root.collapsedHeight * 0.7, heightSpring.value)
+        anchors.bottom: parent.bottom
+        padding: 0
+        tone: "elevated"
+        outlined: true
+        cornerRadius: Theme.cornerLarge
+        clip: true
+        focus: true
+
+        Keys.onEscapePressed: function(event) {
+            if (root.detent !== "collapsed") {
+                root.collapse()
+                event.accepted = true
+            }
+        }
+        Keys.onUpPressed: function(event) {
+            if (root.detent === "collapsed")
+                root.openHalf()
+            else if (root.detent === "half")
+                root.expand()
+            event.accepted = true
+        }
+        Keys.onDownPressed: function(event) {
+            if (root.detent === "expanded")
+                root.openHalf()
+            else if (root.detent === "half")
+                root.collapse()
+            event.accepted = true
+        }
+
+        FocusRing {
+            target: sheet
+            active: sheet.visualFocus
+            radius: sheet.cornerRadius
+        }
+
+        // Top drag handle bar
+        Item {
+            id: handleArea
+            width: parent.width
+            height: 44
+            z: 2
+
+            Rectangle {
+                width: 44
+                height: 5
+                radius: 2.5
+                anchors.centerIn: parent
+                color: dragHandler.active ? Theme.accent : Theme.outlineStrong
+                Behavior on color {
+                    enabled: Theme.motionEnabled
+                    ColorAnimation { duration: Theme.scaledDuration(120) }
+                }
+            }
+
+            TapHandler {
+                onTapped: root.cycleDetent()
+            }
+
+            DragHandler {
+                id: dragHandler
+                target: null
+                dragThreshold: 4
+                xAxis.enabled: false
+                yAxis.enabled: true
+
+                onActiveChanged: {
+                    if (active) {
+                        root._dragStartHeight = heightSpring.value
+                        root._lastVy = 0
+                        heightSpring.snap(heightSpring.value)
+                    } else {
+                        var velocityHeight = -root._lastVy
+                        var projected = heightSpring.value + velocityHeight * 0.14
+                        var cDist = Math.abs(projected - root.collapsedHeight)
+                        var hDist = Math.abs(projected - root.halfHeight)
+                        var eDist = Math.abs(projected - root.expandedHeight)
+
+                        var nextDetent = "collapsed"
+                        if (eDist <= hDist && eDist <= cDist)
+                            nextDetent = "expanded"
+                        else if (hDist <= cDist)
+                            nextDetent = "half"
+
+                        root.detent = nextDetent
+                        heightSpring.retarget(root._heightForDetent(nextDetent), velocityHeight)
+                    }
+                }
+
+                onActiveTranslationChanged: {
+                    if (!active)
+                        return
+                    var rawH = root._dragStartHeight - activeTranslation.y
+                    var clampedH = rawH
+                    if (rawH > root.expandedHeight) {
+                        clampedH = root.expandedHeight + (rawH - root.expandedHeight) * 0.25
+                    } else if (rawH < root.collapsedHeight) {
+                        clampedH = root.collapsedHeight - (root.collapsedHeight - rawH) * 0.25
+                    }
+                    heightSpring.snap(Math.max(40, clampedH))
+                    root._lastVy = centroid.velocity.y
+                }
+            }
+        }
+
+        Item {
+            id: bodyContainer
+            anchors.top: handleArea.bottom
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            anchors.leftMargin: Theme.spaceLg
+            anchors.rightMargin: Theme.spaceLg
+            anchors.bottomMargin: Theme.spaceMd
+        }
+    }
+}

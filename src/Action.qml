@@ -4,30 +4,128 @@ import QtQuick.Controls
 Button {
     id: control
     property bool emphasized: true
+    property bool outlined: false
+    property bool glow: false
+    property bool magnetic: false
+    property string springPreset: "expressive"
+
+    property real _hoverOffsetX: 0
+    property real _hoverOffsetY: 0
+
+    readonly property bool _motionActive: Theme.motionEnabled
+    on_MotionActiveChanged: {
+        scaleBehavior.enabled = _motionActive
+        radiusBehavior.enabled = _motionActive
+        if (!_motionActive) {
+            if (scaleSpring.running)
+                scaleSpring.complete()
+            if (radiusSpring.running)
+                radiusSpring.complete()
+        }
+    }
+
     implicitHeight: 48
     leftPadding: 20
     rightPadding: 20
+
+    Accessible.role: Accessible.Button
+
     contentItem: Label {
         text: control.text
         color: control.emphasized ? Theme.onAccent : Theme.ink
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter
         font.bold: true
+
+        Behavior on color {
+            enabled: Theme.motionEnabled
+            ColorAnimation { duration: Theme.scaledDuration(160) }
+        }
     }
+
     background: Rectangle {
+        id: bg
         color: control.emphasized ? Theme.accent : Theme.surface
         opacity: control.enabled ? 1 : 0.5
         radius: control.down ? 16 : 24
-        border.width: control.visualFocus ? 3 : 0
-        border.color: control.emphasized ? Theme.onAccent : Theme.accent
+        border.width: control.visualFocus ? 3 : (control.outlined && !control.emphasized ? 1 : 0)
+        border.color: control.visualFocus
+            ? (control.emphasized ? Theme.onAccent : Theme.accent)
+            : Theme.outline
+        clip: true
+
         Behavior on radius {
-            enabled: !Theme.reducedMotion
-            Spring {}
+            id: radiusBehavior
+            enabled: control._motionActive
+            Spring { id: radiusSpring; preset: control.springPreset }
+        }
+
+        // Expressive state layer for hover & press
+        Rectangle {
+            anchors.fill: parent
+            radius: bg.radius
+            color: control.emphasized ? Theme.onAccent : Theme.accent
+            opacity: !control.enabled ? 0 : (control.down ? 0.16 : (control.hovered ? 0.08 : 0.0))
+            Behavior on opacity {
+                enabled: Theme.motionEnabled
+                NumberAnimation { duration: Theme.scaledDuration(140) }
+            }
+        }
+
+        // Optional radial aura on hover/press
+        Rectangle {
+            visible: control.glow && (control.hovered || control.down)
+            width: Math.max(bg.width, bg.height) * 1.4
+            height: width
+            radius: width * 0.5
+            anchors.centerIn: parent
+            color: control.emphasized ? Theme.onAccent : Theme.accent
+            opacity: control.down ? 0.16 : 0.09
+            scale: control.down ? 0.92 : 1.0
+            Behavior on scale {
+                enabled: Theme.motionEnabled
+                Spring { preset: "snappy" }
+            }
         }
     }
-    scale: control.down && !Theme.reducedMotion ? 0.96 : 1
+
+    transform: Translate {
+        x: control.magnetic && Theme.motionEnabled ? control._hoverOffsetX : 0
+        y: control.magnetic && Theme.motionEnabled ? control._hoverOffsetY : 0
+        Behavior on x {
+            enabled: Theme.motionEnabled
+            Spring { preset: "snappy" }
+        }
+        Behavior on y {
+            enabled: Theme.motionEnabled
+            Spring { preset: "snappy" }
+        }
+    }
+
+    HoverHandler {
+        id: hoverHandler
+        enabled: control.enabled && control.magnetic && Theme.motionEnabled
+        onPointChanged: {
+            if (!hovered || control.width <= 0 || control.height <= 0)
+                return
+            var nx = (point.position.x / control.width - 0.5) * 2.0
+            var ny = (point.position.y / control.height - 0.5) * 2.0
+            var maxShift = 4.5 * Theme.effectiveIntensity
+            control._hoverOffsetX = Math.max(-maxShift, Math.min(maxShift, nx * maxShift))
+            control._hoverOffsetY = Math.max(-maxShift, Math.min(maxShift, ny * maxShift))
+        }
+        onHoveredChanged: {
+            if (!hovered) {
+                control._hoverOffsetX = 0
+                control._hoverOffsetY = 0
+            }
+        }
+    }
+
+    scale: !control._motionActive ? 1 : (control.down ? 0.96 : (control.hovered ? 1.02 : 1))
     Behavior on scale {
-        enabled: !Theme.reducedMotion
-        Spring {}
+        id: scaleBehavior
+        enabled: control._motionActive
+        Spring { id: scaleSpring; preset: control.springPreset }
     }
 }

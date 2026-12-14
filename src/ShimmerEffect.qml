@@ -1,0 +1,82 @@
+import QtQuick
+
+Item {
+    id: root
+
+    property bool running: true
+    property color color: Theme.ink
+    property real intensity: 0.20
+    property real bandWidth: 0.22
+    property real cornerRadius: Theme.cornerMedium
+    property int cycleDuration: 1800
+
+    readonly property bool shaderSupported: GraphicsInfo.api !== GraphicsInfo.Software
+        && GraphicsInfo.api !== GraphicsInfo.Null
+        && GraphicsInfo.api !== GraphicsInfo.NullRhi
+        && GraphicsInfo.api !== GraphicsInfo.Unknown
+
+    readonly property bool shaderActive: shaderLoader.active
+        && shaderLoader.status === Loader.Ready
+        && shaderLoader.item !== null
+        && shaderLoader.item.status !== ShaderEffect.Error
+
+    property real _progress: -0.35
+
+    SequentialAnimation {
+        running: root.running && Theme.motionEnabled && root.visible
+        loops: Animation.Infinite
+
+        NumberAnimation {
+            target: root
+            property: "_progress"
+            from: -0.35
+            to: 1.35
+            duration: Math.max(300, Theme.scaledDuration(root.cycleDuration))
+            easing.type: Easing.InOutSine
+        }
+        PauseAnimation {
+            duration: Math.max(120, Theme.scaledDuration(400))
+        }
+    }
+
+    Rectangle {
+        anchors.fill: parent
+        radius: root.cornerRadius
+        color: "transparent"
+        clip: true
+
+        Loader {
+            id: shaderLoader
+            anchors.fill: parent
+            active: root.shaderSupported && root.running
+            sourceComponent: ShaderEffect {
+                property real uProgress: Theme.motionEnabled ? root._progress : 0.5
+                property real uWidth: root.bandWidth
+                property real uIntensity: Theme.motionEnabled ? root.intensity : root.intensity * 0.35
+                property color uColor: root.color
+                fragmentShader: "qrc:/hasu/motion/sheen.frag.qsb"
+            }
+        }
+
+        // Software-rendering fallback: translated soft gradient highlight band
+        Item {
+            id: softwareFallback
+            anchors.fill: parent
+            visible: !root.shaderActive && root.running
+
+            Rectangle {
+                width: Math.max(40, softwareFallback.width * root.bandWidth * 1.6)
+                height: softwareFallback.height * 1.4
+                anchors.verticalCenter: parent.verticalCenter
+                x: (Theme.motionEnabled ? root._progress : 0.5) * softwareFallback.width - width * 0.5
+                rotation: 16
+                gradient: Gradient {
+                    orientation: Gradient.Horizontal
+                    GradientStop { position: 0.0; color: "transparent" }
+                    GradientStop { position: 0.5; color: Qt.rgba(root.color.r, root.color.g, root.color.b, Theme.motionEnabled ? root.intensity : root.intensity * 0.35) }
+                    GradientStop { position: 1.0; color: "transparent" }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,89 @@
+import QtQuick
+import QtQuick.Controls
+
+Switch {
+    id: control
+
+    property string springPreset: "bouncy"
+
+    implicitWidth: Math.max(track.width + (labelItem.text.length > 0 ? labelItem.implicitWidth + 12 : 0), 56)
+    implicitHeight: Math.max(36, labelItem.implicitHeight + 8)
+    spacing: 12
+
+    Accessible.role: Accessible.CheckBox
+    Accessible.name: control.text
+
+    indicator: Item {
+        id: indicatorBox
+        x: control.leftPadding
+        y: (control.height - height) * 0.5
+        width: 56
+        height: 32
+
+        FocusRing {
+            target: indicatorBox
+            active: control.visualFocus
+            radius: 16
+        }
+
+        Rectangle {
+            id: track
+            anchors.fill: parent
+            radius: 16
+            color: control.checked ? Theme.accent : Theme.surfaceHigh
+            border.width: control.checked ? 0 : 2
+            border.color: control.hovered ? Theme.accent : Theme.outlineStrong
+            opacity: control.enabled ? 1.0 : 0.45
+
+            Behavior on color {
+                enabled: Theme.motionEnabled
+                ColorAnimation { duration: Theme.scaledDuration(180) }
+            }
+            Behavior on border.color {
+                enabled: Theme.motionEnabled
+                ColorAnimation { duration: Theme.scaledDuration(140) }
+            }
+
+            Rectangle {
+                id: thumb
+                readonly property real baseSize: control.checked ? 24 : 20
+                readonly property real stretchExtra: (control.down && Theme.motionEnabled) ? 6 : 0
+                width: baseSize + stretchExtra
+                height: baseSize - (control.down && Theme.motionEnabled ? 2 : 0)
+                radius: height * 0.5
+                y: (parent.height - height) * 0.5
+                x: control.checked
+                    ? (parent.width - width - 4)
+                    : 6
+                color: control.checked ? Theme.onAccent : Theme.ink
+
+                Behavior on x {
+                    enabled: Theme.motionEnabled
+                    Spring { preset: control.springPreset }
+                }
+                Behavior on width {
+                    enabled: Theme.motionEnabled
+                    Spring { preset: "snappy" }
+                }
+                Behavior on height {
+                    enabled: Theme.motionEnabled
+                    Spring { preset: "snappy" }
+                }
+                Behavior on color {
+                    enabled: Theme.motionEnabled
+                    ColorAnimation { duration: Theme.scaledDuration(150) }
+                }
+            }
+        }
+    }
+
+    contentItem: Label {
+        id: labelItem
+        text: control.text
+        color: Theme.ink
+        opacity: control.enabled ? 1.0 : 0.5
+        verticalAlignment: Text.AlignVCenter
+        leftPadding: control.indicator.width + (text.length > 0 ? control.spacing : 0)
+        font.pixelSize: Theme.bodySize
+    }
+}
