@@ -60,7 +60,7 @@ Item {
             sourceComponent: ShaderEffect {
                 id: fx
                 property real uProgress: Theme.motionEnabled ? root._progress : 0.5
-                property real uWidth: root.bandWidth
+                property real uWidth: isFinite(root.bandWidth) ? Math.max(0.02, root.bandWidth) : 0.22
                 property real uIntensity: Theme.motionEnabled ? root._clampedIntensity : root._clampedIntensity * 0.35
                 property color uColor: root.color
                 fragmentShader: "qrc:/hasu/motion/sheen.frag.qsb"

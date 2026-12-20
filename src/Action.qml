@@ -54,18 +54,21 @@ Button {
         }
     }
 
-    implicitHeight: 48
+    implicitHeight: Math.max(48, implicitContentHeight + topPadding + bottomPadding)
     leftPadding: 20
     rightPadding: 20
+    font.bold: true
 
     Accessible.role: Accessible.Button
 
     contentItem: Label {
         text: control.text
+        font: control.font
         color: control.emphasized ? Theme.onAccent : Theme.ink
+        opacity: control.enabled ? 1 : 0.55
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter
-        font.bold: true
+        elide: Text.ElideRight
 
         Behavior on color {
             id: labelColorBehavior
