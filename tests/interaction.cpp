@@ -1,3 +1,4 @@
+#include <QElapsedTimer>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QQmlComponent>
@@ -8,6 +9,8 @@
 #include <QTest>
 #include <QtQml/qqmlextensionplugin.h>
 #include <cmath>
+#include <limits>
+#include <vector>
 
 Q_IMPORT_QML_PLUGIN(Hasu_MotionPlugin)
 
@@ -22,6 +25,24 @@ private:
         theme->setProperty("dark", true);
         theme->setProperty("reducedMotion", false);
         theme->setProperty("motionIntensity", 1.0);
+    }
+
+    static QObject *createQml(QQmlEngine &engine, QObject *parent, const QByteArray &qml) {
+        QQmlComponent comp(&engine);
+        comp.setData(qml, QUrl(QStringLiteral("qrc:/inline.qml")));
+        if (comp.status() != QQmlComponent::Ready) {
+            qWarning().noquote() << comp.errorString();
+            return nullptr;
+        }
+        auto *obj = comp.create();
+        if (!obj)
+            return nullptr;
+        if (auto *item = qobject_cast<QQuickItem *>(obj)) {
+            if (auto *parentItem = qobject_cast<QQuickItem *>(parent))
+                item->setParentItem(parentItem);
+        }
+        obj->setParent(parent);
+        return obj;
     }
 
 private slots:
@@ -82,12 +103,15 @@ private slots:
         QCOMPARE(theme->property("motionEnabled").toBool(), true);
         QCOMPARE(theme->property("effectiveIntensity").toReal(), qreal(1.0));
 
-        // Clamping upper and lower bounds
+        // Clamping upper, lower, and non-finite bounds
         QVERIFY(theme->setProperty("motionIntensity", 3.0));
         QCOMPARE(theme->property("effectiveIntensity").toReal(), qreal(1.5));
         QVERIFY(theme->setProperty("motionIntensity", -1.0));
         QCOMPARE(theme->property("effectiveIntensity").toReal(), qreal(0.0));
         QCOMPARE(theme->property("motionEnabled").toBool(), false);
+        QVERIFY(theme->setProperty("motionIntensity", std::numeric_limits<double>::quiet_NaN()));
+        QCOMPARE(theme->property("effectiveIntensity").toReal(), qreal(1.0));
+        QCOMPARE(theme->property("motionEnabled").toBool(), true);
 
         // Reduced motion overrides positive intensity
         QVERIFY(theme->setProperty("motionIntensity", 1.2));
@@ -103,6 +127,23 @@ private slots:
         resetTheme(theme);
         QMetaObject::invokeMethod(theme, "scaledDuration", Q_RETURN_ARG(QVariant, dur), Q_ARG(QVariant, 200));
         QCOMPARE(dur.toInt(), 200);
+        QMetaObject::invokeMethod(theme, "scaledDuration", Q_RETURN_ARG(QVariant, dur),
+                                  Q_ARG(QVariant, std::numeric_limits<double>::quiet_NaN()));
+        QCOMPARE(dur.toInt(), 0);
+        QMetaObject::invokeMethod(theme, "scaledDuration", Q_RETURN_ARG(QVariant, dur), Q_ARG(QVariant, -50));
+        QCOMPARE(dur.toInt(), 0);
+
+        // Stagger delay guards and upper cap
+        QVariant sd;
+        QMetaObject::invokeMethod(theme, "staggerDelay", Q_RETURN_ARG(QVariant, sd), Q_ARG(QVariant, 2), Q_ARG(QVariant, 40));
+        QCOMPARE(sd.toInt(), 80);
+        QMetaObject::invokeMethod(theme, "staggerDelay", Q_RETURN_ARG(QVariant, sd), Q_ARG(QVariant, 2), Q_ARG(QVariant, -10));
+        QCOMPARE(sd.toInt(), 0);
+        QMetaObject::invokeMethod(theme, "staggerDelay", Q_RETURN_ARG(QVariant, sd),
+                                  Q_ARG(QVariant, std::numeric_limits<double>::quiet_NaN()), Q_ARG(QVariant, 40));
+        QCOMPARE(sd.toInt(), 0);
+        QMetaObject::invokeMethod(theme, "staggerDelay", Q_RETURN_ARG(QVariant, sd), Q_ARG(QVariant, 99), Q_ARG(QVariant, 45));
+        QCOMPARE(sd.toInt(), 14 * 45);
     }
 
     void springDynamicsInterruptibleAndImpulse() {
@@ -130,18 +171,82 @@ private slots:
         QTRY_VERIFY(std::abs(dyn->property("value").toReal()) < 0.05 && !dyn->property("running").toBool());
         QVERIFY(settledSpy.count() >= 1);
 
+        // Non-finite inputs are ignored cleanly without corrupting state
+        QVERIFY(QMetaObject::invokeMethod(dyn, "impulse", Q_ARG(QVariant, std::numeric_limits<double>::quiet_NaN())));
+        QVERIFY(QMetaObject::invokeMethod(dyn, "retarget", Q_ARG(QVariant, std::numeric_limits<double>::infinity()),
+                                          Q_ARG(QVariant, 100.0)));
+        QVERIFY(std::isfinite(dyn->property("value").toReal()));
+        QVERIFY(std::isfinite(dyn->property("target").toReal()));
+
         // Impulse velocity injection
         QVERIFY(QMetaObject::invokeMethod(dyn, "impulse", Q_ARG(QVariant, 800.0)));
         QTRY_VERIFY(dyn->property("value").toReal() > 10.0);
         QTRY_VERIFY(std::abs(dyn->property("value").toReal()) < 0.05 && !dyn->property("running").toBool());
 
-        // Reduced motion snaps immediately
+        // Reduced motion snaps immediately and does not spuriously emit settled when already settled
         QVERIFY(dyn->setProperty("target", 120.0));
         QTRY_VERIFY(dyn->property("value").toReal() > 10.0);
+        const int beforeSnap = settledSpy.count();
         QVERIFY(theme->setProperty("reducedMotion", true));
         QCOMPARE(dyn->property("value").toReal(), qreal(120.0));
         QCOMPARE(dyn->property("velocity").toReal(), qreal(0.0));
         QCOMPARE(dyn->property("running").toBool(), false);
+        QCOMPARE(settledSpy.count(), beforeSnap + 1);
+    }
+
+    void springDynamicsFrameRateIndependence() {
+        QQmlApplicationEngine engine;
+        engine.load(QUrl(QStringLiteral("qrc:/Suite.qml")));
+        QCOMPARE(engine.rootObjects().size(), 1);
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+        auto *theme = getTheme(engine);
+        resetTheme(theme);
+
+        auto runAtRate = [&](qreal dampingRatio, qreal stiffness, qreal mass, int stepsPerSec, qreal totalSec) -> std::pair<qreal, qreal> {
+            auto *s = createQml(engine, window,
+                                "import QtQuick\nimport Hasu.Motion 1.0\n"
+                                "SpringDynamics { preset: 'custom'; target: 200; enabled: true }");
+            Q_ASSERT(s);
+            s->setProperty("stiffness", stiffness);
+            s->setProperty("dampingRatio", dampingRatio);
+            s->setProperty("mass", mass);
+            QMetaObject::invokeMethod(s, "snap", Q_ARG(QVariant, 0.0));
+            const int totalSteps = qRound(stepsPerSec * totalSec);
+            const qreal dt = 1.0 / stepsPerSec;
+            for (int i = 0; i < totalSteps; ++i)
+                QMetaObject::invokeMethod(s, "_advance", Q_ARG(QVariant, dt));
+            const qreal val = s->property("value").toReal();
+            const qreal vel = s->property("velocity").toReal();
+            delete s;
+            return {val, vel};
+        };
+
+        // Test underdamped, critically damped, and overdamped across 30/60/120/240 Hz
+        const qreal totalSec = 0.20;
+        const std::vector<qreal> dampings = {0.45, 1.0, 1.6};
+        for (qreal zeta : dampings) {
+            auto r30 = runAtRate(zeta, 300.0, 1.0, 30, totalSec);
+            auto r60 = runAtRate(zeta, 300.0, 1.0, 60, totalSec);
+            auto r120 = runAtRate(zeta, 300.0, 1.0, 120, totalSec);
+            auto r240 = runAtRate(zeta, 300.0, 1.0, 240, totalSec);
+
+            QVERIFY2(std::abs(r30.first - r60.first) < 0.05, qPrintable(QString("zeta=%1 30vs60: %2 vs %3").arg(zeta).arg(r30.first).arg(r60.first)));
+            QVERIFY2(std::abs(r60.first - r120.first) < 0.05, qPrintable(QString("zeta=%1 60vs120: %2 vs %3").arg(zeta).arg(r60.first).arg(r120.first)));
+            QVERIFY2(std::abs(r120.first - r240.first) < 0.05, qPrintable(QString("zeta=%1 120vs240: %2 vs %3").arg(zeta).arg(r120.first).arg(r240.first)));
+            QVERIFY2(std::abs(r30.second - r240.second) < 0.5, qPrintable(QString("zeta=%1 vel 30vs240: %2 vs %3").arg(zeta).arg(r30.second).arg(r240.second)));
+        }
+
+        // Extreme stiffness / tiny mass / huge frame drop must stay finite and stable
+        auto *extreme = createQml(engine, window,
+                                  "import QtQuick\nimport Hasu.Motion 1.0\n"
+                                  "SpringDynamics { preset: 'custom'; stiffness: 50000; mass: 0.05; dampingRatio: 0.2; target: 100 }");
+        QVERIFY(extreme);
+        QMetaObject::invokeMethod(extreme, "snap", Q_ARG(QVariant, 0.0));
+        QMetaObject::invokeMethod(extreme, "_advance", Q_ARG(QVariant, 10.0)); // clamped to 0.05s
+        QVERIFY(std::isfinite(extreme->property("value").toReal()));
+        QVERIFY(std::isfinite(extreme->property("velocity").toReal()));
+        delete extreme;
     }
 
     void revealAndStaggerReversible() {
@@ -176,10 +281,36 @@ private slots:
         QTRY_VERIFY(s2->property("progress").toReal() > 0.95);
         QVERIFY(s0->isVisible());
 
+        // Cancelling restart() via an explicit shown change cancels the pending restart timer
+        QSignalSpy restartSpy(sGroup, SIGNAL(restarted()));
+        QVERIFY(QMetaObject::invokeMethod(sGroup, "restart"));
+        QCOMPARE(sGroup->property("shown").toBool(), false);
+        QVERIFY(sGroup->setProperty("shown", true));
+        QTest::qWait(50);
+        QCOMPARE(restartSpy.count(), 0);
+        QCOMPARE(sGroup->property("shown").toBool(), true);
+
+        // animateOnMount: false starts immediately at target progress without animating from 0
+        auto *staticItem = qobject_cast<QQuickItem *>(createQml(engine, window->contentItem(),
+            "import QtQuick\nimport Hasu.Motion 1.0\n"
+            "StaggerItem { animateOnMount: false; targetShown: true; width: 20; height: 20 }"));
+        QVERIFY(staticItem);
+        QCOMPARE(staticItem->property("shown").toBool(), true);
+        QCOMPARE(staticItem->property("progress").toReal(), qreal(1.0));
+        delete staticItem;
+
+        // Reduced motion snaps pending stagger immediately
+        QVERIFY(sGroup->setProperty("shown", true));
         QVERIFY(sGroup->setProperty("shown", false));
         QVERIFY(theme->setProperty("reducedMotion", true));
         QCOMPARE(s0->property("shown").toBool(), false);
         QCOMPARE(s2->property("shown").toBool(), false);
+        QCOMPARE(s0->property("progress").toReal(), qreal(0.0));
+        QCOMPARE(s2->property("progress").toReal(), qreal(0.0));
+
+        // restart() under reduced motion completes immediately
+        QVERIFY(QMetaObject::invokeMethod(sGroup, "restart"));
+        QCOMPARE(sGroup->property("shown").toBool(), true);
     }
 
     void containerTransformAndSharedElement() {
@@ -203,23 +334,117 @@ private slots:
         QVERIFY(QMetaObject::invokeMethod(morph, "close"));
         QTRY_VERIFY(morph->property("progress").toReal() < 0.02);
 
+        // Rapid toggles followed by reduced motion snap cleanly
+        for (int i = 0; i < 6; ++i)
+            QVERIFY(QMetaObject::invokeMethod(morph, "toggle"));
+        QVERIFY(theme->setProperty("reducedMotion", true));
+        QCOMPARE(morph->property("progress").toReal(), morph->property("expanded").toBool() ? qreal(1.0) : qreal(0.0));
+        resetTheme(theme);
+
         // SharedElement transition & mid-flight reversal
+        auto *scope = window->property("heroScope").value<QObject *>();
         auto *heroA = qobject_cast<QQuickItem *>(window->property("heroA").value<QObject *>());
         auto *heroB = qobject_cast<QQuickItem *>(window->property("heroB").value<QObject *>());
-        QVERIFY(heroA && heroB);
+        QVERIFY(scope && heroA && heroB);
         QCOMPARE(heroA->property("active").toBool(), true);
         QCOMPARE(heroB->property("active").toBool(), false);
 
         QVERIFY(window->setProperty("heroShowB", true));
         QTRY_VERIFY(heroB->property("active").toBool());
-        // Wait for settle
         QTRY_VERIFY(!heroB->property("_flying").toBool() && heroB->opacity() > 0.99);
 
-        // Flip back and interrupt immediately
+        // Rapid flip back and interrupt immediately
         QVERIFY(window->setProperty("heroShowB", false));
         QTRY_VERIFY(heroA->property("_flying").toBool());
         QVERIFY(window->setProperty("heroShowB", true));
         QTRY_VERIFY(!heroB->property("_flying").toBool() && heroB->opacity() > 0.99);
+
+        // Rapid same-turn flips leave consistent visible state
+        for (int i = 0; i < 10; ++i)
+            QVERIFY(window->setProperty("heroShowB", (i % 2) == 0));
+        QTRY_VERIFY(!heroA->property("_flying").toBool() && !heroB->property("_flying").toBool());
+        QCOMPARE(heroA->opacity(), qreal(1.0));
+        QCOMPARE(heroB->opacity(), qreal(0.0));
+
+        // LRU snapshot cap check (>64 unique hero IDs)
+        for (int i = 0; i < 80; ++i) {
+            QByteArray qml = QStringLiteral(
+                "import QtQuick\nimport Hasu.Motion 1.0\n"
+                "SharedElement { heroId: 'lru-%1'; width: 20; height: 20; active: true }").arg(i).toUtf8();
+            auto *el = qobject_cast<QQuickItem *>(createQml(engine, qobject_cast<QQuickItem *>(scope), qml));
+            QVERIFY(el);
+            el->setProperty("scope", QVariant::fromValue(scope));
+            QMetaObject::invokeMethod(scope, "recordDeactivated",
+                                      Q_ARG(QVariant, QStringLiteral("lru-%1").arg(i)),
+                                      Q_ARG(QVariant, QVariant::fromValue<QObject *>(el)));
+            delete el;
+        }
+        QVERIFY(scope->property("_snapshotOrder").toList().size() <= 64);
+        QVERIFY(QMetaObject::invokeMethod(scope, "clearSnapshots"));
+        QCOMPARE(scope->property("_snapshotOrder").toList().size(), 0);
+    }
+
+    void destroyedComponentsMidFlight() {
+        QQmlApplicationEngine engine;
+        engine.load(QUrl(QStringLiteral("qrc:/Suite.qml")));
+        QCOMPARE(engine.rootObjects().size(), 1);
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        auto *theme = getTheme(engine);
+        resetTheme(theme);
+
+        // 1. Destroy SharedElement target while proxy is flying
+        auto *scope = qobject_cast<QQuickItem *>(createQml(engine, window->contentItem(),
+            "import QtQuick\nimport Hasu.Motion 1.0\n"
+            "SharedElementScope { width: 300; height: 200 }"));
+        QVERIFY(scope);
+        auto *src = qobject_cast<QQuickItem *>(createQml(engine, scope,
+            "import QtQuick\nimport Hasu.Motion 1.0\n"
+            "SharedElement { heroId: 'doom'; x: 10; y: 10; width: 40; height: 40; active: true }"));
+        auto *dst = qobject_cast<QQuickItem *>(createQml(engine, scope,
+            "import QtQuick\nimport Hasu.Motion 1.0\n"
+            "SharedElement { heroId: 'doom'; x: 200; y: 100; width: 80; height: 60; active: false }"));
+        QVERIFY(src && dst);
+        src->setProperty("scope", QVariant::fromValue<QObject *>(scope));
+        dst->setProperty("scope", QVariant::fromValue<QObject *>(scope));
+        QMetaObject::invokeMethod(scope, "recordDeactivated", Q_ARG(QVariant, QStringLiteral("doom")),
+                                  Q_ARG(QVariant, QVariant::fromValue<QObject *>(src)));
+        src->setProperty("active", false);
+        dst->setProperty("active", true);
+        QTRY_VERIFY(dst->property("_flying").toBool());
+        delete dst;
+        // Flight must clean up immediately on target destruction
+        QCOMPARE(scope->property("_activeProxies").toMap().size(), 0);
+        // Destroying scope with remaining elements must also be clean
+        delete scope;
+
+        // 2. Destroy running SpringDynamics mid-flight
+        auto *dyn = createQml(engine, window,
+            "import QtQuick\nimport Hasu.Motion 1.0\n"
+            "SpringDynamics { target: 0; enabled: true }");
+        QVERIFY(dyn);
+        dyn->setProperty("target", 500.0);
+        QTRY_VERIFY(dyn->property("running").toBool());
+        delete dyn;
+
+        // 3. Destroy StaggerItem with pending stagger timer
+        auto *stagger = qobject_cast<QQuickItem *>(createQml(engine, window->contentItem(),
+            "import QtQuick\nimport Hasu.Motion 1.0\n"
+            "StaggerItem { index: 5; stepDelay: 60; targetShown: false; width: 20; height: 20 }"));
+        QVERIFY(stagger);
+        stagger->setProperty("targetShown", true);
+        delete stagger;
+
+        // 4. Destroy InkHalo mid-burst
+        auto *halo = qobject_cast<QQuickItem *>(createQml(engine, window->contentItem(),
+            "import QtQuick\nimport Hasu.Motion 1.0\n"
+            "InkHalo { width: 100; height: 100 }"));
+        QVERIFY(halo);
+        QMetaObject::invokeMethod(halo, "burst", Q_ARG(QVariant, 50.0), Q_ARG(QVariant, 50.0));
+        delete halo;
+
+        QTest::qWait(40);
     }
 
     void feedbackTypographyAndControls() {
@@ -244,16 +469,56 @@ private slots:
         QVERIFY(expText);
         QCOMPARE(expText->property("displayText").toString(), QStringLiteral("Hello Motion"));
 
+        // Reduced motion collapses ExpressiveText to baseText immediately
+        QVERIFY(theme->setProperty("reducedMotion", true));
+        QCOMPARE(expText->property("_useTokenFlow").toBool(), false);
+        resetTheme(theme);
+
+        // Morph mode actually animates from 0->1 and handles rapid consecutive updates
+        auto *morphText = qobject_cast<QQuickItem *>(createQml(engine, window->contentItem(),
+            "import QtQuick\nimport Hasu.Motion 1.0\n"
+            "ExpressiveText { text: 'First'; mode: 'morph'; width: 200 }"));
+        QVERIFY(morphText);
+        morphText->setProperty("text", QStringLiteral("Second"));
+        QVERIFY(morphText->property("_morphProgress").toReal() < 0.99);
+        morphText->setProperty("text", QStringLiteral("Third"));
+        QCOMPARE(morphText->property("_morphPrevious").toString(), QStringLiteral("Second"));
+        QCOMPARE(morphText->property("_morphCurrent").toString(), QStringLiteral("Third"));
+        QTRY_VERIFY(morphText->property("_morphProgress").toReal() > 0.99);
+        delete morphText;
+
         auto *numText = qobject_cast<QQuickItem *>(window->property("numericText").value<QObject *>());
         QVERIFY(numText);
+        QVERIFY(numText->setProperty("decimals", -5)); // must not throw RangeError
         QVERIFY(numText->setProperty("value", 250.0));
         QTRY_VERIFY(numText->property("displayText").toString() == QStringLiteral("250%"));
+        QVERIFY(numText->setProperty("value", std::numeric_limits<double>::quiet_NaN()));
+        QVERIFY(numText->property("displayText").toString().endsWith(QLatin1Char('%')));
 
+        // InkHalo burst, NaN guard, and reduced motion cancellation
         auto *halo = qobject_cast<QQuickItem *>(window->property("inkHalo").value<QObject *>());
         QVERIFY(halo);
-        QVERIFY(QMetaObject::invokeMethod(halo, "burst", Q_ARG(QVariant, 20.0), Q_ARG(QVariant, 20.0)));
+        QVERIFY(QMetaObject::invokeMethod(halo, "burst",
+                                          Q_ARG(QVariant, std::numeric_limits<double>::quiet_NaN()),
+                                          Q_ARG(QVariant, 20.0)));
+        QVERIFY(std::isfinite(halo->property("_originX").toReal()));
         QVERIFY(halo->property("_fade").toReal() > 0.0);
-        QVERIFY(QMetaObject::invokeMethod(halo, "release"));
+        QVERIFY(theme->setProperty("reducedMotion", true));
+        QCOMPARE(halo->property("_fade").toReal(), qreal(0.0));
+        QCOMPARE(halo->property("_progress").toReal(), qreal(0.0));
+        resetTheme(theme);
+
+        // MagneticArea resets stale hover offset when disabled
+        auto *mag = qobject_cast<QQuickItem *>(createQml(engine, window->contentItem(),
+            "import QtQuick\nimport Hasu.Motion 1.0\n"
+            "MagneticArea { width: 120; height: 80; Rectangle { anchors.fill: parent } }"));
+        QVERIFY(mag);
+        mag->setProperty("_hovered", true);
+        mag->setProperty("_offsetX", 8.0);
+        mag->setProperty("enabled", false);
+        QCOMPARE(mag->property("_hovered").toBool(), false);
+        QCOMPARE(mag->property("_offsetX").toReal(), qreal(0.0));
+        delete mag;
     }
 
     void shadersSoftwareFallback() {
@@ -276,6 +541,19 @@ private slots:
         QCOMPARE(backdrop->property("shaderActive").toBool(), false);
         QCOMPARE(shimmer->property("shaderSupported").toBool(), false);
         QCOMPARE(shimmer->property("shaderActive").toBool(), false);
+
+        // Hidden / zero-intensity effects stop animating to save CPU/GPU
+        QVERIFY(glow->setProperty("intensity", 0.0));
+        QCOMPARE(glow->property("_animating").toBool(), false);
+        QVERIFY(glow->setProperty("intensity", 5.0)); // clamped
+        QCOMPARE(glow->property("_clampedIntensity").toReal(), qreal(1.0));
+        QVERIFY(backdrop->setProperty("visible", false));
+        QCOMPARE(backdrop->property("_animating").toBool(), false);
+        QVERIFY(backdrop->setProperty("visible", true));
+        QVERIFY(backdrop->setProperty("intensity", 0.0));
+        QCOMPARE(backdrop->property("_animating").toBool(), false);
+        QVERIFY(shimmer->setProperty("intensity", 2.0)); // clamped
+        QCOMPARE(shimmer->property("_clampedIntensity").toReal(), qreal(1.0));
     }
 
     void gesturesAndElasticSheet() {
@@ -301,6 +579,17 @@ private slots:
         QCOMPARE(gCard->property("dismissedState").toBool(), false);
         QTRY_VERIFY(std::abs(gCard->property("offsetX").toReal()) < 1.0);
 
+        // Reduced motion dismisses immediately without waiting for spring
+        QVERIFY(theme->setProperty("reducedMotion", true));
+        gCard->forceActiveFocus(Qt::TabFocusReason);
+        QTest::keyClick(window, Qt::Key_Left);
+        QCOMPARE(gCard->property("offsetX").toReal(), qreal(-280.0));
+        QCOMPARE(gCard->opacity(), qreal(0.0));
+        QMetaObject::invokeMethod(gCard, "reset");
+        QCOMPARE(gCard->property("offsetX").toReal(), qreal(0.0));
+        QCOMPARE(gCard->opacity(), qreal(1.0));
+        resetTheme(theme);
+
         // ElasticSheet detent switching and Escape collapse
         auto *eSheet = qobject_cast<QQuickItem *>(window->property("elasticSheet").value<QObject *>());
         QVERIFY(eSheet);
@@ -316,6 +605,63 @@ private slots:
         QVERIFY(QMetaObject::invokeMethod(eSheet, "collapse"));
         QCOMPARE(eSheet->property("detent").toString(), QStringLiteral("collapsed"));
         QTRY_VERIFY(eSheet->property("progress").toReal() < 0.05);
+    }
+
+    void multiEngineIsolation() {
+        QQmlApplicationEngine engineA;
+        QQmlApplicationEngine engineB;
+        engineA.load(QUrl(QStringLiteral("qrc:/Interaction.qml")));
+        engineB.load(QUrl(QStringLiteral("qrc:/Interaction.qml")));
+        auto *themeA = getTheme(engineA);
+        auto *themeB = getTheme(engineB);
+        QVERIFY(themeA && themeB && themeA != themeB);
+
+        themeA->setProperty("dark", false);
+        themeA->setProperty("reducedMotion", true);
+        QCOMPARE(themeB->property("dark").toBool(), true);
+        QCOMPARE(themeB->property("reducedMotion").toBool(), false);
+    }
+
+    void benchmarkCorePrimitives() {
+        QQmlApplicationEngine engine;
+        engine.load(QUrl(QStringLiteral("qrc:/Suite.qml")));
+        QCOMPARE(engine.rootObjects().size(), 1);
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+        auto *theme = getTheme(engine);
+        resetTheme(theme);
+
+        // 1. Measure 10,000 analytical SpringDynamics steps via QMetaObject invocation
+        auto *dyn = createQml(engine, window,
+            "import QtQuick\nimport Hasu.Motion 1.0\n"
+            "SpringDynamics { preset: 'expressive'; target: 100; enabled: true }");
+        QVERIFY(dyn);
+        QElapsedTimer timer;
+        timer.start();
+        constexpr int kSteps = 10000;
+        for (int i = 0; i < kSteps; ++i) {
+            if ((i % 200) == 0)
+                QMetaObject::invokeMethod(dyn, "snap", Q_ARG(QVariant, 0.0));
+            QMetaObject::invokeMethod(dyn, "_advance", Q_ARG(QVariant, 0.016));
+        }
+        const qint64 springNs = timer.nsecsElapsed();
+        qInfo().noquote() << QStringLiteral("BENCH SpringDynamics: %1 steps in %2 ms (%3 us/step)")
+                                 .arg(kSteps)
+                                 .arg(springNs / 1e6, 0, 'f', 2)
+                                 .arg(springNs / (1e3 * kSteps), 0, 'f', 2);
+        delete dyn;
+
+        // 2. Measure ExpressiveText chars-mode creation cost (100 chars)
+        timer.restart();
+        auto *chars = qobject_cast<QQuickItem *>(createQml(engine, window->contentItem(),
+            "import QtQuick\nimport Hasu.Motion 1.0\n"
+            "ExpressiveText { mode: 'chars'; width: 500; text: "
+            "'The quick brown fox jumps over the lazy dog while physics springs remain completely smooth and fast' }"));
+        const qint64 charsNs = timer.nsecsElapsed();
+        QVERIFY(chars);
+        qInfo().noquote() << QStringLiteral("BENCH ExpressiveText (100 chars): created in %1 ms")
+                                 .arg(charsNs / 1e6, 0, 'f', 2);
+        delete chars;
     }
 };
 
