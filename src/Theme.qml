@@ -8,7 +8,9 @@ QtObject {
     property bool reducedMotion: false
     property real motionIntensity: 1.0
 
-    readonly property real effectiveIntensity: reducedMotion ? 0.0 : Math.max(0.0, Math.min(1.5, motionIntensity))
+    readonly property real effectiveIntensity: reducedMotion
+        ? 0.0
+        : Math.max(0.0, Math.min(1.5, isFinite(motionIntensity) ? motionIntensity : 1.0))
     readonly property bool motionEnabled: !reducedMotion && effectiveIntensity > 0.001
 
     // Core surface and ink tokens (public contract)
@@ -71,21 +73,22 @@ QtObject {
     }
 
     function scaledSpring(baseSpring, baseDamping) {
-        if (!motionEnabled)
+        if (!motionEnabled || !isFinite(baseSpring) || !isFinite(baseDamping) || baseSpring <= 0)
             return { spring: 0, damping: 1 }
+        var clampedDamping = Math.max(0.05, Math.min(1.0, baseDamping))
         var intensity = effectiveIntensity
         if (Math.abs(intensity - 1.0) < 0.001)
-            return { spring: baseSpring, damping: baseDamping }
+            return { spring: baseSpring, damping: clampedDamping }
         if (intensity < 1.0) {
             return {
                 spring: Math.max(1.5, baseSpring * (0.72 + 0.28 * intensity)),
-                damping: Math.min(0.95, baseDamping + (0.85 - baseDamping) * (1.0 - intensity))
+                damping: Math.min(0.95, clampedDamping + (0.85 - clampedDamping) * (1.0 - intensity))
             }
         }
         var boost = intensity - 1.0
         return {
             spring: baseSpring * (1.0 + 0.35 * boost),
-            damping: Math.max(0.18, baseDamping * (1.0 - 0.28 * boost))
+            damping: Math.max(0.18, clampedDamping * (1.0 - 0.28 * boost))
         }
     }
 
@@ -134,15 +137,17 @@ QtObject {
     }
 
     function scaledDuration(ms) {
-        if (!motionEnabled || ms <= 0)
+        if (!motionEnabled || !isFinite(ms) || ms <= 0)
             return 0
         return Math.max(16, Math.round(ms / (0.65 + 0.35 * effectiveIntensity)))
     }
 
     function staggerDelay(index, stepMs) {
-        if (!motionEnabled)
+        if (!motionEnabled || !isFinite(index))
             return 0
-        var step = stepMs !== undefined ? stepMs : 45
+        var step = (stepMs !== undefined && isFinite(stepMs)) ? stepMs : 45
+        if (step <= 0)
+            return 0
         var clampedIndex = Math.min(Math.max(0, index), 14)
         return clampedIndex * Math.round(step * (0.55 + 0.45 * effectiveIntensity))
     }
