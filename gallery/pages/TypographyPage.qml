@@ -81,6 +81,8 @@ Control {
         // Morphing text card
         Surface {
             Layout.fillWidth: true
+            Layout.preferredWidth: 0
+            Layout.minimumWidth: 0
             Layout.preferredHeight: 170
             tone: "elevated"
             outlined: true
@@ -117,6 +119,8 @@ Control {
         // Rolling numeric counter card
         Surface {
             Layout.fillWidth: true
+            Layout.preferredWidth: 0
+            Layout.minimumWidth: 0
             Layout.preferredHeight: 170
             tone: "elevated"
             outlined: true

@@ -16,8 +16,8 @@ All `0.1.0-alpha.1` and `0.2.0-alpha.1` APIs, property names, defaults, and them
 
 | Type | Contract & Usage |
 | --- | --- |
-| `Surface` | Qt Quick Controls `Pane` with `padding: Theme.unit * 3`, `cornerRadius: Theme.corner`, `tone` (`"default"`, `"subtle"`, `"elevated"`, `"high"`, `"accent"`), `elevation` (`0..3`), `outlined` (`false`). Color updates synchronously on `Theme.dark` changes. |
-| `Action` | Qt Quick Controls `Button` with `emphasized: true`, `outlined: false`, `glow: false`, `magnetic: false`, `springPreset: "expressive"`. Preserves `implicitHeight: 48`, `radius` (`down ? 16 : 24`), `scale` (`0.96` pressed, `1.02` hovered when enabled, `1` resting/disabled), `visualFocus` border (`3`), accessibility, and immediate resolution of all running animations under `Theme.reducedMotion`. Resets magnetic offset when disabled or unhovered. |
+| `Surface` | Qt Quick Controls `Pane` with `padding: Theme.unit * 3`, `cornerRadius: Theme.corner`, `tone` (`"default"`, `"subtle"`, `"elevated"`, `"high"`, `"accent"`), `elevation` (`0..3`), `outlined` (`false`). Color updates synchronously on `Theme.dark` changes. Sizing, `implicitWidth`/`implicitHeight`, `availableWidth`/`availableHeight`, and `clip` (`false`) match raw `Pane` verbatim — see **Layout Sizing Contract** below. |
+| `Action` | Qt Quick Controls `Button` with `emphasized: true`, `outlined: false`, `glow: false`, `magnetic: false`, `springPreset: "expressive"`. Defaults to `font.bold: true` and forwards `font` to `contentItem`. Preserves `implicitHeight: Math.max(48, implicitContentHeight + topPadding + bottomPadding)`, `radius` (`down ? 16 : 24`), `scale` (`0.96` pressed, `1.02` hovered when enabled, `1` resting/disabled), `elide: Text.ElideRight` on `contentItem`, disabled `contentItem` opacity (`0.55`), `visualFocus` border (`3`), accessibility, and immediate resolution of all running animations under `Theme.reducedMotion`. Resets magnetic offset when disabled or unhovered. |
 | `FocusRing` | Expressive dual-halo focus indicator for `target` (defaults to `parent`), driven by `active` (defaults to `visualFocus` when present, otherwise `activeFocus`), `radius`, `color`, `haloColor`, `strokeWidth`, `outset`. Preserves declarative bindings across `reducedMotion` toggles. |
 | `InkHalo` | Clipped radial pointer-origin ripple overlay (`color`, `maxOpacity`, `cornerRadius`). Call `burst(x, y)` on press (guards non-finite coordinates) and `release()` on release. Cancels running animations when hidden or `!Theme.motionEnabled`. Pure QML (works identically on hardware and software backends). |
 | `TogglePill` | Qt Quick Controls `Switch` with squash-and-stretch spring thumb, `FocusRing`, and `Accessible.CheckBox` semantics. Completes running thumb/track animations immediately under `Theme.reducedMotion`. |
@@ -122,6 +122,46 @@ Repeater {
 
 Call `scope.clearSnapshots()` if you tear down a large scrollable list with many transient hero IDs (the scope also enforces a 64-entry LRU automatically).
 
+### Layout Sizing Contract (`Surface` & `QtQuick.Layouts`)
+
+`Surface` intentionally inherits `QtQuick.Controls.Pane` sizing verbatim (no custom `implicitWidth`/`implicitHeight` override). In a `RowLayout` or `GridLayout`, Qt distributes extra or deficit width proportionally to each item's `Layout.preferredWidth`, which defaults to `implicitWidth`. A child `Label` (even with `wrapMode: Text.WordWrap`) still reports its full unwrapped single-line width as `implicitWidth`, causing a long sibling ("Export") to expand and collapse a shorter sibling ("Import") identically to raw `Pane`.
+
+For equal-width or adaptive side-by-side `Surface` siblings:
+
+```qml
+GridLayout {
+    Layout.fillWidth: true
+    columns: width < 680 ? 1 : 2
+    columnSpacing: Theme.spaceMd
+    rowSpacing: Theme.spaceMd
+
+    Surface {
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        Layout.preferredWidth: 0
+        Layout.minimumWidth: 0
+        clip: true
+        ColumnLayout {
+            anchors.fill: parent
+            Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: "..." }
+            Action { Layout.fillWidth: true; text: "Export" }
+        }
+    }
+    Surface {
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        Layout.preferredWidth: 0
+        Layout.minimumWidth: 0
+        clip: true
+        ColumnLayout {
+            anchors.fill: parent
+            Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: "Import" }
+            Action { Layout.fillWidth: true; text: "Choose File" }
+        }
+    }
+}
+```
+
 ### Binding Safety for Custom Consumers
 
 When toggling `Theme.reducedMotion` dynamically, never overwrite a `Behavior`-driven property with a bare literal (`prop = target`) unless you reassign a `Qt.binding(...)` or stop the animation inside a disabled `Behavior`.
@@ -132,5 +172,5 @@ When toggling `Theme.reducedMotion` dynamically, never overwrite a `Behavior`-dr
 - **Qt version**: Pinned to `Qt6 6.8.2 EXACT` with `Quick`, `QuickControls2`, and `ShaderTools` (matching CI and Desktop).
 - **Theme ownership**: Tokens update reactively (`Theme.dark` color updates are synchronous). Consumers own persistent user preferences and OS reduced-motion mapping.
 - **Private resources**: Resource URLs for shaders (`/hasu/motion/*.qsb`) and SVG (`/hasu/motion/mark.svg`) are private.
-- **Software-rendering caveat**: On `QT_QUICK_BACKEND=software`, `Rectangle { clip: true }` clips to an axis-aligned bounding box rather than rounded corners; software fallbacks for `LiquidBackdrop`, `ShimmerEffect`, and `InkHalo` inherit this Qt Quick behavior. GPU RHI shaders render smoothly inside clipped rects on hardware backends and should be visually checked on physical GPU hardware before final stable release.
-- **No breaking changes required for Desktop**: Existing `Hasu.Motion 1.0` integrations continue to build and run unchanged. Note that `GestureCard` and `ElasticSheet` no longer force `focus: true` on mount; they remain reachable via Tab (`activeFocusOnTab: true`) and programmatic `forceActiveFocus()`.
+- **Clipping caveat (software & GPU RHI)**: `Rectangle { clip: true }` clips to an axis-aligned bounding box rather than rounded corners on both software and hardware RHI backends; `LiquidBackdrop`, `ShimmerEffect`, and `InkHalo` inherit this Qt Quick behavior. GPU RHI shaders compile cleanly for OpenGL 4.6 (GLSL 150), Vulkan (SPIR-V 100), D3D11 (HLSL 50), and Metal (MSL 12), and should be visually checked on physical GPU hardware before final stable release.
+- **No breaking changes required for Desktop**: Existing `Hasu.Motion 1.0` integrations continue to build and run unchanged. Note that `GestureCard` and `ElasticSheet` no longer force `focus: true` on mount; they remain reachable via Tab (`activeFocusOnTab: true`) and programmatic `forceActiveFocus()`. Desktop's side-by-side Export/Import layout collapse should be fixed in Desktop by adding `Layout.preferredWidth: 0` / `Layout.minimumWidth: 0` (and adaptive column stacking at narrow widths) on adjacent `Surface` items.

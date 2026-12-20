@@ -23,7 +23,8 @@ ApplicationWindow {
         { title: qsTr("Choreography"), subtitle: qsTr("Reveal & StaggerGroup"), source: "qrc:/pages/ChoreographyPage.qml" },
         { title: qsTr("Typography"), subtitle: qsTr("ExpressiveText & counters"), source: "qrc:/pages/TypographyPage.qml" },
         { title: qsTr("Shaders"), subtitle: qsTr("GLSL effects & software fallback"), source: "qrc:/pages/ShadersPage.qml" },
-        { title: qsTr("Gestures"), subtitle: qsTr("GestureCard & ElasticSheet"), source: "qrc:/pages/GesturesPage.qml" }
+        { title: qsTr("Gestures"), subtitle: qsTr("GestureCard & ElasticSheet"), source: "qrc:/pages/GesturesPage.qml" },
+        { title: qsTr("Layouts"), subtitle: qsTr("Adaptive unequal Surfaces"), source: "qrc:/pages/LayoutsPage.qml" }
     ]
 
     readonly property bool shaderSupported: GraphicsInfo.api !== GraphicsInfo.Software

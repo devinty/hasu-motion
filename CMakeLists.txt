@@ -59,6 +59,7 @@ if(PROJECT_IS_TOP_LEVEL)
         gallery/pages/TypographyPage.qml
         gallery/pages/ShadersPage.qml
         gallery/pages/GesturesPage.qml
+        gallery/pages/LayoutsPage.qml
     )
     target_link_libraries(hasu-gallery PRIVATE Hasu::Motion Qt6::Quick Qt6::QuickControls2)
     if(MSVC)

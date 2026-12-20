@@ -84,6 +84,8 @@ Control {
         Surface {
             id: rippleCard
             Layout.fillWidth: true
+            Layout.preferredWidth: 0
+            Layout.minimumWidth: 0
             Layout.preferredHeight: 180
             tone: "elevated"
             outlined: true
@@ -128,6 +130,8 @@ Control {
         // MagneticArea cards
         MagneticArea {
             Layout.fillWidth: true
+            Layout.preferredWidth: 0
+            Layout.minimumWidth: 0
             Layout.preferredHeight: 180
             maxOffset: 12
 
