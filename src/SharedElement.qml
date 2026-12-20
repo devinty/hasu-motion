@@ -30,7 +30,7 @@ Item {
 
     Component.onDestruction: {
         if (scope && heroId.length > 0)
-            scope.clearPending(heroId, root)
+            scope.elementDestroyed(heroId, root)
     }
 
     onActiveChanged: {
@@ -39,8 +39,8 @@ Item {
         if (active) {
             scope.scheduleActivate(heroId, root)
         } else {
-            _flying = false
             scope.recordDeactivated(heroId, root)
+            _flying = false
         }
     }
 

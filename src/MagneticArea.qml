@@ -14,6 +14,38 @@ Item {
     property bool _hovered: false
     property bool _pressed: false
 
+    readonly property bool _hoverActive: root.enabled && Theme.motionEnabled
+
+    function _resetHoverState() {
+        root._hovered = false
+        root._offsetX = 0
+        root._offsetY = 0
+    }
+
+    on_HoverActiveChanged: {
+        if (!_hoverActive) {
+            _resetHoverState()
+            if (scaleSpring.running)
+                scaleSpring.complete()
+            if (offsetXSpring.running)
+                offsetXSpring.complete()
+            if (offsetYSpring.running)
+                offsetYSpring.complete()
+        }
+    }
+
+    onPressableChanged: {
+        if (!pressable)
+            root._pressed = false
+    }
+
+    onEnabledChanged: {
+        if (!enabled) {
+            _resetHoverState()
+            root._pressed = false
+        }
+    }
+
     default property alias contentData: inner.data
 
     implicitWidth: inner.implicitWidth
@@ -25,33 +57,33 @@ Item {
         implicitWidth: childrenRect.width
         implicitHeight: childrenRect.height
 
-        scale: !Theme.motionEnabled
+        scale: !root._hoverActive
             ? 1.0
             : (root._pressed ? root.pressScale : (root._hovered ? root.hoverScale : 1.0))
 
         Behavior on scale {
-            enabled: Theme.motionEnabled
-            Spring { preset: root.springPreset }
+            enabled: root._hoverActive
+            Spring { id: scaleSpring; preset: root.springPreset }
         }
 
         transform: Translate {
-            x: Theme.motionEnabled ? root._offsetX : 0
-            y: Theme.motionEnabled ? root._offsetY : 0
+            x: root._hoverActive ? root._offsetX : 0
+            y: root._hoverActive ? root._offsetY : 0
 
             Behavior on x {
-                enabled: Theme.motionEnabled
-                Spring { preset: root.springPreset }
+                enabled: root._hoverActive
+                Spring { id: offsetXSpring; preset: root.springPreset }
             }
             Behavior on y {
-                enabled: Theme.motionEnabled
-                Spring { preset: root.springPreset }
+                enabled: root._hoverActive
+                Spring { id: offsetYSpring; preset: root.springPreset }
             }
         }
     }
 
     HoverHandler {
         id: hoverHandler
-        enabled: Theme.motionEnabled
+        enabled: root._hoverActive
         onHoveredChanged: {
             root._hovered = hovered
             if (!hovered) {
@@ -71,7 +103,7 @@ Item {
     }
 
     TapHandler {
-        enabled: root.pressable
+        enabled: root.enabled && root.pressable
         onPressedChanged: root._pressed = pressed
     }
 }

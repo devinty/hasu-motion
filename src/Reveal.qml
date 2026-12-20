@@ -26,16 +26,32 @@ Item {
     visible: shown || progress > 0.002
     clip: clipDuringTransition && (!settled || !shown)
 
+    property bool _snapping: false
+
+    function _snapShown(value) {
+        root._snapping = true
+        if (progressSpring.running)
+            progressSpring.complete()
+        root.shown = value
+        root.progress = Qt.binding(function() { return root.shown ? 1.0 : 0.0 })
+        root._snapping = false
+    }
+
     Behavior on progress {
-        enabled: Theme.motionEnabled
-        Spring { preset: root.springPreset }
+        enabled: Theme.motionEnabled && !root._snapping
+        Spring { id: progressSpring; preset: root.springPreset }
     }
 
     Connections {
         target: Theme
         function onMotionEnabledChanged() {
-            if (!Theme.motionEnabled)
-                root.progress = root.shown ? 1.0 : 0.0
+            if (!Theme.motionEnabled) {
+                root._snapping = true
+                if (progressSpring.running)
+                    progressSpring.complete()
+                root.progress = Qt.binding(function() { return root.shown ? 1.0 : 0.0 })
+                root._snapping = false
+            }
         }
     }
 
