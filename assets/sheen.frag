@@ -15,6 +15,6 @@ void main() {
     float diag = qt_TexCoord0.x * 0.78 + qt_TexCoord0.y * 0.22;
     float dist = abs(diag - uProgress);
     float band = 1.0 - smoothstep(0.0, max(0.02, uWidth), dist);
-    float alpha = band * band * uIntensity * uColor.a * qt_Opacity;
-    fragColor = vec4(uColor.rgb * alpha, alpha);
+    float alpha = clamp(band * band * clamp(uIntensity, 0.0, 1.0) * uColor.a * qt_Opacity, 0.0, 1.0);
+    fragColor = vec4(clamp(uColor.rgb, 0.0, 1.0) * alpha, alpha);
 }

@@ -20,15 +20,26 @@ Surface {
     signal snappedBack()
 
     property bool _isDismissed: false
+    property bool _wasDismissed: false
     property real _dragOriginX: 0
     property real _dragOriginY: 0
     property real _lastVx: 0
     property real _lastVy: 0
 
+    function _clampVelocity(v) {
+        if (!isFinite(v))
+            return 0
+        var maxV = 4000
+        return Math.max(-maxV, Math.min(maxV, v))
+    }
+
     function reset() {
+        _wasDismissed = _isDismissed
         _isDismissed = false
         springX.retarget(0, 0)
         springY.retarget(0, 0)
+        if (!springX.running)
+            _wasDismissed = false
     }
 
     function _rubberBand(delta, limit) {
@@ -44,11 +55,10 @@ Surface {
 
     tone: "elevated"
     outlined: true
-    focus: true
     activeFocusOnTab: true
     Accessible.role: Accessible.Pane
 
-    opacity: dismissible && _isDismissed
+    opacity: dismissible && (_isDismissed || _wasDismissed)
         ? Math.max(0.0, 1.0 - Math.abs(springX.value) / Math.max(1, dismissDistance))
         : 1.0
 
@@ -59,7 +69,15 @@ Surface {
     scale: dragHandler.active && Theme.motionEnabled ? 1.02 : 1.0
     Behavior on scale {
         enabled: Theme.motionEnabled
-        Spring { preset: "snappy" }
+        Spring { id: scaleSpring; preset: "snappy" }
+    }
+
+    Connections {
+        target: Theme
+        function onMotionEnabledChanged() {
+            if (!Theme.motionEnabled && scaleSpring.running)
+                scaleSpring.complete()
+        }
     }
 
     transform: Translate {
@@ -77,6 +95,10 @@ Surface {
         id: springX
         preset: root.springPreset
         target: 0
+        onSettled: {
+            if (!root._isDismissed)
+                root._wasDismissed = false
+        }
     }
 
     SpringDynamics {
@@ -128,16 +150,18 @@ Surface {
                 springX.snap(springX.value)
                 springY.snap(springY.value)
             } else {
-                var vx = root.allowHorizontal ? root._lastVx : 0
-                var vy = root.allowVertical ? root._lastVy : 0
+                var vx = root.allowHorizontal ? root._clampVelocity(root._lastVx) : 0
+                var vy = root.allowVertical ? root._clampVelocity(root._lastVy) : 0
                 var projectedX = springX.value + vx * 0.14
                 if (root.dismissible && Math.abs(projectedX) >= root.dismissThreshold) {
                     var dir = projectedX >= 0 ? 1 : -1
                     root._isDismissed = true
+                    root._wasDismissed = false
                     springX.retarget(dir * root.dismissDistance, vx)
                     springY.retarget(springY.value + vy * 0.08, vy)
                     root.dismissed(dir)
                 } else {
+                    root._wasDismissed = root._isDismissed
                     root._isDismissed = false
                     springX.retarget(0, vx)
                     springY.retarget(0, vy)
@@ -157,8 +181,8 @@ Surface {
                 var rawY = root._dragOriginY + activeTranslation.y
                 springY.snap(root._rubberBand(rawY, root.maxElasticOffset * 0.65))
             }
-            root._lastVx = centroid.velocity.x
-            root._lastVy = centroid.velocity.y
+            root._lastVx = root._clampVelocity(centroid.velocity.x)
+            root._lastVy = root._clampVelocity(centroid.velocity.y)
         }
     }
 }

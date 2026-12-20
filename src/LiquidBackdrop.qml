@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 
 Item {
@@ -16,34 +17,59 @@ Item {
         && GraphicsInfo.api !== GraphicsInfo.NullRhi
         && GraphicsInfo.api !== GraphicsInfo.Unknown
 
+    property bool _shaderError: false
     readonly property bool shaderActive: shaderLoader.active
         && shaderLoader.status === Loader.Ready
         && shaderLoader.item !== null
-        && shaderLoader.item.status !== ShaderEffect.Error
+        && !_shaderError
+
+    readonly property real _clampedIntensity: isFinite(intensity) ? Math.max(0.0, Math.min(1.0, intensity)) : 0.0
+    readonly property bool _pointerActive: root.interactive && Theme.motionEnabled
+    readonly property bool _animating: Theme.motionEnabled && root.visible && root.opacity > 0.001
+        && root._clampedIntensity > 0.001 && isFinite(root.speed) && root.speed !== 0
+        && root.width > 0 && root.height > 0
 
     property real _time: 0.4
     property real _pointerX: 0.5
     property real _pointerY: 0.5
 
+    function _resetPointer() {
+        root._pointerX = 0.5
+        root._pointerY = 0.5
+    }
+
+    on_PointerActiveChanged: {
+        if (!_pointerActive) {
+            if (pointerXSpring.running)
+                pointerXSpring.complete()
+            if (pointerYSpring.running)
+                pointerYSpring.complete()
+            _resetPointer()
+        }
+    }
+
     Behavior on _pointerX {
         enabled: Theme.motionEnabled
-        Spring { preset: "gentle" }
+        Spring { id: pointerXSpring; preset: "gentle" }
     }
     Behavior on _pointerY {
         enabled: Theme.motionEnabled
-        Spring { preset: "gentle" }
+        Spring { id: pointerYSpring; preset: "gentle" }
     }
 
     FrameAnimation {
-        running: Theme.motionEnabled && root.visible
+        running: root._animating
         onTriggered: {
-            var dt = Math.min(frameTime, 0.05)
-            root._time += dt * root.speed * (0.4 + 0.6 * Theme.effectiveIntensity)
+            var dt = Math.min(Math.max(0, frameTime), 0.05)
+            // 200 * PI is an exact common period for all shader frequencies (0.65, 0.52, 0.48, 0.61, 0.37, 0.43).
+            var period = 200.0 * Math.PI
+            var next = root._time + dt * root.speed * (0.4 + 0.6 * Theme.effectiveIntensity)
+            root._time = ((next % period) + period) % period
         }
     }
 
     HoverHandler {
-        enabled: root.interactive && Theme.motionEnabled
+        enabled: root._pointerActive
         onPointChanged: {
             if (root.width > 0 && root.height > 0) {
                 root._pointerX = Math.max(0, Math.min(1, point.position.x / root.width))
@@ -51,10 +77,8 @@ Item {
             }
         }
         onHoveredChanged: {
-            if (!hovered) {
-                root._pointerX = 0.5
-                root._pointerY = 0.5
-            }
+            if (!hovered)
+                root._resetPointer()
         }
     }
 
@@ -68,14 +92,21 @@ Item {
             id: shaderLoader
             anchors.fill: parent
             active: root.shaderSupported
+            onActiveChanged: {
+                if (!active)
+                    root._shaderError = false
+            }
             sourceComponent: ShaderEffect {
+                id: fx
                 property real uTime: root._time
                 property point uPointer: Qt.point(root._pointerX, root._pointerY)
                 property color uBase: root.baseColor
                 property color uPrimary: root.primaryColor
                 property color uSecondary: root.secondaryColor
-                property real uIntensity: root.intensity
+                property real uIntensity: root._clampedIntensity
                 fragmentShader: "qrc:/hasu/motion/aurora.frag.qsb"
+                onStatusChanged: root._shaderError = (fx.status === ShaderEffect.Error)
+                Component.onCompleted: root._shaderError = (fx.status === ShaderEffect.Error)
             }
         }
 
@@ -94,7 +125,7 @@ Item {
                 x: cx - width * 0.5
                 y: cy - height * 0.5
                 color: root.primaryColor
-                opacity: 0.22 * root.intensity
+                opacity: 0.22 * root._clampedIntensity
             }
 
             Rectangle {
@@ -106,7 +137,7 @@ Item {
                 x: cx - width * 0.5
                 y: cy - height * 0.5
                 color: root.secondaryColor
-                opacity: 0.20 * root.intensity
+                opacity: 0.20 * root._clampedIntensity
             }
         }
     }
