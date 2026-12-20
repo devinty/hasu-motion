@@ -15,14 +15,25 @@ Item {
 
     clip: true
 
+    function _stopAndReset() {
+        burstAnim.stop()
+        fadeAnim.stop()
+        _fade = 0.0
+        _progress = 0.0
+    }
+
     function burst(px, py) {
-        _originX = (px !== undefined) ? px : width * 0.5
-        _originY = (py !== undefined) ? py : height * 0.5
+        var cx = (px !== undefined && isFinite(px)) ? px : width * 0.5
+        var cy = (py !== undefined && isFinite(py)) ? py : height * 0.5
+        _originX = cx
+        _originY = cy
         var dx = Math.max(_originX, width - _originX)
         var dy = Math.max(_originY, height - _originY)
         _maxRadius = Math.max(16, Math.sqrt(dx * dx + dy * dy))
 
         if (!Theme.motionEnabled) {
+            burstAnim.stop()
+            fadeAnim.stop()
             _progress = 1.0
             _fade = maxOpacity
             return
@@ -36,11 +47,23 @@ Item {
 
     function release() {
         if (!Theme.motionEnabled) {
-            _fade = 0.0
-            _progress = 0.0
+            _stopAndReset()
             return
         }
         fadeAnim.restart()
+    }
+
+    onVisibleChanged: {
+        if (!visible)
+            _stopAndReset()
+    }
+
+    Connections {
+        target: Theme
+        function onMotionEnabledChanged() {
+            if (!Theme.motionEnabled)
+                root._stopAndReset()
+        }
     }
 
     NumberAnimation {

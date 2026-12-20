@@ -9,6 +9,13 @@ jobs:
     steps:
       - run: apt-get update && apt-get install -y git ca-certificates cmake ninja-build build-essential qt6-base-dev qt6-declarative-dev qt6-shadertools-dev qml6-module-qtqml-workerscript qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-templates qml6-module-qtquick-window qml6-module-qtquick-layouts qml6-module-qtquick-dialogs qml6-module-qtquick-nativestyle
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      - run: cmake -S . -B build -G Ninja
-      - run: cmake --build build
-      - run: ctest --test-dir build --output-on-failure
+      - name: Configure and build (Debug)
+        run: cmake -S . -B build-debug -G Ninja -DCMAKE_BUILD_TYPE=Debug && cmake --build build-debug
+      - name: Test (Debug)
+        run: ctest --test-dir build-debug --output-on-failure
+      - name: QML lint
+        run: cmake --build build-debug --target hasu_motion_qmllint
+      - name: Configure and build (Release)
+        run: cmake -S . -B build-release -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build-release
+      - name: Test (Release)
+        run: ctest --test-dir build-release --output-on-failure

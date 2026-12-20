@@ -1,6 +1,6 @@
 # Motion roadmap
 
-## Phase 1: Radical Expressive (Implemented on `feat/phase1-radical-expressive`)
+## Phase 1: Radical Expressive (Merged to `main`)
 - Physics springs (`Spring`, `SpringDynamics`) with presets, velocity handoff, and adaptive `Theme.motionIntensity` / `Theme.reducedMotion`.
 - Interruptible and reversible transitions (`Reveal`, `ContainerTransform`, `SharedElementScope` / `SharedElement`).
 - Staggered choreography (`StaggerGroup`, `StaggerItem`) and animated typography (`ExpressiveText`).
@@ -9,7 +9,14 @@
 - Gesture-driven interactions (`GestureCard`, `ElasticSheet`).
 - Interactive 8-page showcase gallery and automated offscreen/software interaction tests.
 
-## Next
-- Validate `.qsb` shader components visually on hardware GPU backends (OpenGL / Vulkan / Metal / D3D11 RHI) in addition to offline `qsb` compilation and software fallback tests.
-- Coordinate Desktop integration review of new additive tokens and components before merging.
-- Add native C++ scene-graph renderers only if a future component exceeds QML/shader performance budgets.
+## Stabilization (`stabilize/release-readiness`)
+- Exact analytical damped harmonic oscillator for frame-rate independence and unconditional stability.
+- Binding preservation across `Theme.reducedMotion` toggles, NaN/Infinity input guards, and idle-off shader/animation gating.
+- Lifecycle-safe `SharedElementScope` with immediate target-destruction cleanup, 64-entry LRU snapshot cap, and live target layout tracking.
+- Single-wave `ExpressiveText` driver eliminating per-token `Timer`/`Connections` allocations; interruptible `morph` mode.
+- Expanded regression test suite (14 tests), Debug/Release/sanitizer verification, and updated API/architecture/changelog docs.
+
+## Remaining Before Final Stable Release
+- Validate `.qsb` shader rendering, VSync pacing, and touch/trackpad gestures visually on physical GPU hardware (OpenGL / Vulkan / Metal / D3D11 RHI).
+- Complete cross-repository integration validation with `devinty/hasu` (Desktop) against the candidate commit SHA.
+- Bump `VERSION.cmake` to `0.2.0-rc.1` (and then `0.2.0` / `1.0.0`) after cross-repo sign-off.

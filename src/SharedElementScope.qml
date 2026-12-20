@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 
 Item {
@@ -7,17 +8,46 @@ Item {
     default property alias contentData: contentLayer.data
 
     property var _snapshots: ({})
+    property var _snapshotOrder: []
     property var _pendingTargets: ({})
     property var _activeProxies: ({})
     property bool _flushScheduled: false
+    readonly property int _maxSnapshots: 64
+
+    function _touchSnapshotKey(heroId) {
+        var idx = _snapshotOrder.indexOf(heroId)
+        if (idx >= 0)
+            _snapshotOrder.splice(idx, 1)
+        _snapshotOrder.push(heroId)
+        while (_snapshotOrder.length > _maxSnapshots) {
+            var oldest = _snapshotOrder.shift()
+            if (!_activeProxies[oldest])
+                delete _snapshots[oldest]
+        }
+    }
+
+    function clearSnapshots() {
+        _snapshots = ({})
+        _snapshotOrder = []
+    }
 
     function recordDeactivated(heroId, element) {
         if (!heroId || !element)
             return
+        // Preserve in-flight proxy state or previously valid snapshot during rapid flips.
+        if (_activeProxies[heroId])
+            return
+        if (_pendingTargets[heroId] === element) {
+            delete _pendingTargets[heroId]
+            return
+        }
         if (element.width <= 0 || element.height <= 0)
             return
         var pt = element.mapToItem(scope, 0, 0)
+        if (!isFinite(pt.x) || !isFinite(pt.y))
+            return
         _snapshots[heroId] = {
+            owner: element,
             x: pt.x,
             y: pt.y,
             width: element.width,
@@ -30,6 +60,7 @@ Item {
             labelColor: element.labelColor,
             contentDelegate: element.contentDelegate
         }
+        _touchSnapshotKey(heroId)
     }
 
     function scheduleActivate(heroId, element) {
@@ -45,6 +76,21 @@ Item {
     function clearPending(heroId, element) {
         if (_pendingTargets[heroId] === element)
             delete _pendingTargets[heroId]
+    }
+
+    function elementDestroyed(heroId, element) {
+        if (!heroId)
+            return
+        clearPending(heroId, element)
+        var snap = _snapshots[heroId]
+        if (snap && snap.owner === element) {
+            // Keep geometry/color snapshot for cross-view navigation, drop Component reference.
+            snap.owner = null
+            snap.contentDelegate = null
+        }
+        var active = _activeProxies[heroId]
+        if (active && active.targetElement === element)
+            active.finishImmediately()
     }
 
     function finishAllFlights() {
@@ -86,6 +132,11 @@ Item {
         }
 
         var pt = target.mapToItem(scope, 0, 0)
+        if (!isFinite(pt.x) || !isFinite(pt.y)) {
+            target._flying = false
+            return
+        }
+
         var existing = _activeProxies[heroId]
         if (existing) {
             existing.retarget(target, pt.x, pt.y)
@@ -122,6 +173,17 @@ Item {
         } else {
             target._flying = false
         }
+    }
+
+    onVisibleChanged: {
+        if (!visible)
+            finishAllFlights()
+    }
+
+    Component.onDestruction: {
+        finishAllFlights()
+        _pendingTargets = ({})
+        clearSnapshots()
     }
 
     Connections {
@@ -179,21 +241,28 @@ Item {
             border.width: startBorderWidth
             clip: true
 
+            function _applyTargetGeometry(nx, ny) {
+                if (!targetElement)
+                    return
+                targetX = nx
+                targetY = ny
+                x = targetX
+                y = targetY
+                width = Math.max(1, targetElement.width)
+                height = Math.max(1, targetElement.height)
+                radius = targetElement.radius
+                color = targetElement.color
+                border.color = targetElement.borderColor
+                border.width = targetElement.borderWidth
+            }
+
             function launch() {
                 if (!targetElement) {
                     finishImmediately()
                     return
                 }
                 _launched = true
-                x = targetX
-                y = targetY
-                width = targetElement.width
-                height = targetElement.height
-                radius = targetElement.radius
-                color = targetElement.color
-                border.color = targetElement.borderColor
-                border.width = targetElement.borderWidth
-                settlePoll.restart()
+                _applyTargetGeometry(targetX, targetY)
             }
 
             function retarget(newTarget, nx, ny) {
@@ -205,24 +274,25 @@ Item {
                     return
                 }
                 targetElement._flying = true
-                targetX = nx
-                targetY = ny
-                x = targetX
-                y = targetY
-                width = targetElement.width
-                height = targetElement.height
-                radius = targetElement.radius
-                color = targetElement.color
-                border.color = targetElement.borderColor
-                border.width = targetElement.borderWidth
-                settlePoll.restart()
+                _applyTargetGeometry(nx, ny)
             }
 
             function finishImmediately() {
                 if (_finished)
                     return
                 _finished = true
-                settlePoll.stop()
+                if (xSpring.running)
+                    xSpring.complete()
+                if (ySpring.running)
+                    ySpring.complete()
+                if (wSpring.running)
+                    wSpring.complete()
+                if (hSpring.running)
+                    hSpring.complete()
+                if (rSpring.running)
+                    rSpring.complete()
+                if (colorAnim.running)
+                    colorAnim.complete()
                 if (targetElement)
                     targetElement._flying = false
                 if (scope._activeProxies[heroId] === proxy)
@@ -248,15 +318,16 @@ Item {
             }
             Behavior on radius {
                 enabled: proxy._launched && Theme.motionEnabled
-                Spring { preset: scope.springPreset }
+                Spring { id: rSpring; preset: scope.springPreset }
             }
             Behavior on color {
                 enabled: proxy._launched && Theme.motionEnabled
-                ColorAnimation { duration: Theme.scaledDuration(200) }
+                ColorAnimation { id: colorAnim; duration: Theme.scaledDuration(200) }
             }
 
             Loader {
                 anchors.fill: parent
+                enabled: false
                 sourceComponent: proxy.targetElement && proxy.targetElement.contentDelegate
                     ? proxy.targetElement.contentDelegate
                     : proxy.startDelegate
@@ -276,21 +347,37 @@ Item {
                 visible: text.length > 0 && !(proxy.targetElement && proxy.targetElement.contentDelegate) && !proxy.startDelegate
             }
 
-            Timer {
-                id: settlePoll
-                interval: 16
-                repeat: true
+            FrameAnimation {
+                running: proxy._launched && !proxy._finished && Theme.motionEnabled
                 onTriggered: {
                     if (!proxy.targetElement) {
                         proxy.finishImmediately()
                         return
                     }
+                    // Track live target position/size if layout moved it mid-flight.
+                    var livePt = proxy.targetElement.mapToItem(scope, 0, 0)
+                    if (isFinite(livePt.x) && isFinite(livePt.y)) {
+                        if (Math.abs(livePt.x - proxy.targetX) > 0.5 || Math.abs(livePt.y - proxy.targetY) > 0.5
+                                || Math.abs(proxy.targetElement.width - proxy.width) > 0.5
+                                || Math.abs(proxy.targetElement.height - proxy.height) > 0.5) {
+                            if (Math.abs(livePt.x - proxy.targetX) > 0.5) {
+                                proxy.targetX = livePt.x
+                                proxy.x = livePt.x
+                            }
+                            if (Math.abs(livePt.y - proxy.targetY) > 0.5) {
+                                proxy.targetY = livePt.y
+                                proxy.y = livePt.y
+                            }
+                        }
+                    }
+
                     var dx = Math.abs(proxy.x - proxy.targetX)
                     var dy = Math.abs(proxy.y - proxy.targetY)
                     var dw = Math.abs(proxy.width - proxy.targetElement.width)
                     var dh = Math.abs(proxy.height - proxy.targetElement.height)
                     if (dx < 0.75 && dy < 0.75 && dw < 0.75 && dh < 0.75
-                        && !xSpring.running && !ySpring.running && !wSpring.running && !hSpring.running) {
+                            && !xSpring.running && !ySpring.running && !wSpring.running && !hSpring.running
+                            && !colorAnim.running) {
                         proxy.finishImmediately()
                     }
                 }

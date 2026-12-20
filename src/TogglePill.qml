@@ -37,11 +37,11 @@ Switch {
 
             Behavior on color {
                 enabled: Theme.motionEnabled
-                ColorAnimation { duration: Theme.scaledDuration(180) }
+                ColorAnimation { id: trackColorAnim; duration: Theme.scaledDuration(180) }
             }
             Behavior on border.color {
                 enabled: Theme.motionEnabled
-                ColorAnimation { duration: Theme.scaledDuration(140) }
+                ColorAnimation { id: trackBorderAnim; duration: Theme.scaledDuration(140) }
             }
 
             Rectangle {
@@ -59,20 +59,40 @@ Switch {
 
                 Behavior on x {
                     enabled: Theme.motionEnabled
-                    Spring { preset: control.springPreset }
+                    Spring { id: thumbXSpring; preset: control.springPreset }
                 }
                 Behavior on width {
                     enabled: Theme.motionEnabled
-                    Spring { preset: "snappy" }
+                    Spring { id: thumbWSpring; preset: "snappy" }
                 }
                 Behavior on height {
                     enabled: Theme.motionEnabled
-                    Spring { preset: "snappy" }
+                    Spring { id: thumbHSpring; preset: "snappy" }
                 }
                 Behavior on color {
                     enabled: Theme.motionEnabled
-                    ColorAnimation { duration: Theme.scaledDuration(150) }
+                    ColorAnimation { id: thumbColorAnim; duration: Theme.scaledDuration(150) }
                 }
+            }
+        }
+    }
+
+    Connections {
+        target: Theme
+        function onMotionEnabledChanged() {
+            if (!Theme.motionEnabled) {
+                if (thumbXSpring.running)
+                    thumbXSpring.complete()
+                if (thumbWSpring.running)
+                    thumbWSpring.complete()
+                if (thumbHSpring.running)
+                    thumbHSpring.complete()
+                if (thumbColorAnim.running)
+                    thumbColorAnim.complete()
+                if (trackColorAnim.running)
+                    trackColorAnim.complete()
+                if (trackBorderAnim.running)
+                    trackBorderAnim.complete()
             }
         }
     }

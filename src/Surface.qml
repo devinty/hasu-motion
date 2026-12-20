@@ -36,7 +36,15 @@ Pane {
 
         Behavior on radius {
             enabled: Theme.motionEnabled
-            Spring { preset: "snappy" }
+            Spring { id: radiusSpring; preset: "snappy" }
+        }
+    }
+
+    Connections {
+        target: Theme
+        function onMotionEnabledChanged() {
+            if (!Theme.motionEnabled && radiusSpring.running)
+                radiusSpring.complete()
         }
     }
 }

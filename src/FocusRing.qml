@@ -5,7 +5,7 @@ Item {
 
     property Item target: parent
     property bool active: target
-        ? (target.visualFocus !== undefined ? target.visualFocus : target.activeFocus)
+        ? (("visualFocus" in target) ? Boolean(target.visualFocus) : target.activeFocus)
         : false
     property real radius: Theme.cornerMedium
     property color color: Theme.accent
@@ -24,16 +24,23 @@ Item {
 
     visible: active || _progress > 0.01
 
+    property bool _snapping: false
+
     Behavior on _progress {
-        enabled: Theme.motionEnabled
-        Spring { preset: "snappy" }
+        enabled: Theme.motionEnabled && !root._snapping
+        Spring { id: progressSpring; preset: "snappy" }
     }
 
     Connections {
         target: Theme
         function onMotionEnabledChanged() {
-            if (!Theme.motionEnabled)
-                root._progress = root.active ? 1.0 : 0.0
+            if (!Theme.motionEnabled) {
+                root._snapping = true
+                if (progressSpring.running)
+                    progressSpring.complete()
+                root._progress = Qt.binding(function() { return root.active ? 1.0 : 0.0 })
+                root._snapping = false
+            }
         }
     }
 

@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 
 Item {
@@ -19,11 +20,18 @@ Item {
     property int wrapMode: Text.WordWrap
     property alias font: baseText.font
 
-    property real _animatedValue: value
+    property real _animatedValue: isFinite(value) ? value : 0
     property string _morphCurrent: text
     property string _morphPrevious: ""
     property real _morphProgress: 1.0
     property real _simpleProgress: revealed ? 1.0 : 0.0
+
+    // Single wave driver replacing per-token Timer/Connections allocations.
+    property real _waveElapsedMs: 0
+    property bool _waveActive: false
+    property real _waveDurationMs: 0
+    property bool _initialized: false
+    property bool _snapping: false
 
     readonly property int _rolePixelSize: {
         switch (role) {
@@ -47,8 +55,9 @@ Item {
     readonly property real _targetTracking: emphasized && Theme.motionEnabled ? 1.6 * Theme.effectiveIntensity : 0.0
     property real _tracking: _targetTracking
 
+    readonly property int _safeDecimals: isFinite(decimals) ? Math.max(0, Math.min(20, Math.round(decimals))) : 0
     readonly property string displayText: numeric
-        ? (prefix + _animatedValue.toFixed(decimals) + suffix)
+        ? (prefix + (isFinite(_animatedValue) ? _animatedValue : 0).toFixed(_safeDecimals) + suffix)
         : text
 
     readonly property bool _useTokenFlow: Theme.motionEnabled && !numeric && (mode === "words" || mode === "chars")
@@ -62,6 +71,33 @@ Item {
         return text.length > 0 ? text.split(/(\s+)/).filter(function(t) { return t.length > 0 }) : []
     }
 
+    function _tokenDelayMs(idx, total) {
+        if (!Theme.motionEnabled)
+            return 0
+        var step = isFinite(staggerMs) ? Math.max(0, staggerMs) : 36
+        if (revealed)
+            return Theme.staggerDelay(idx, step)
+        return Theme.staggerDelay(Math.max(0, total - 1 - idx), Math.round(step * 0.5))
+    }
+
+    function _startWave() {
+        if (!_useTokenFlow || _tokens.length === 0 || !Theme.motionEnabled) {
+            _waveActive = false
+            _waveElapsedMs = 0
+            return
+        }
+        var maxDelay = 0
+        var total = _tokens.length
+        for (var i = 0; i < total; ++i) {
+            var d = _tokenDelayMs(i, total)
+            if (d > maxDelay)
+                maxDelay = d
+        }
+        _waveDurationMs = maxDelay
+        _waveElapsedMs = 0
+        _waveActive = maxDelay > 0
+    }
+
     Accessible.role: Accessible.StaticText
     Accessible.name: displayText
 
@@ -69,33 +105,67 @@ Item {
     implicitHeight: _useTokenFlow ? tokenFlow.implicitHeight : baseText.implicitHeight
 
     Behavior on _animatedValue {
-        enabled: Theme.motionEnabled
-        Spring { preset: "snappy" }
+        enabled: Theme.motionEnabled && !root._snapping
+        Spring { id: animatedValueSpring; preset: "snappy" }
     }
 
     Behavior on _tracking {
-        enabled: Theme.motionEnabled
-        Spring { preset: "snappy" }
+        enabled: Theme.motionEnabled && !root._snapping
+        Spring { id: trackingSpring; preset: "snappy" }
     }
 
     Behavior on _simpleProgress {
-        enabled: Theme.motionEnabled
-        Spring { preset: "expressive" }
+        enabled: Theme.motionEnabled && !root._snapping
+        Spring { id: simpleProgressSpring; preset: "expressive" }
     }
 
-    Behavior on _morphProgress {
-        enabled: Theme.motionEnabled
-        Spring { preset: "snappy" }
+    SpringDynamics {
+        id: morphSpring
+        preset: "snappy"
+        target: 1.0
+        onValueChanged: root._morphProgress = value
+    }
+
+    FrameAnimation {
+        running: root._waveActive && root._useTokenFlow && root.visible && Theme.motionEnabled
+        onTriggered: {
+            var dtMs = Math.min(Math.max(0, frameTime), 0.05) * 1000.0
+            root._waveElapsedMs += dtMs
+            if (root._waveElapsedMs >= root._waveDurationMs) {
+                root._waveElapsedMs = root._waveDurationMs
+                root._waveActive = false
+            }
+        }
+    }
+
+    Component.onCompleted: {
+        _initialized = true
+        if (_useTokenFlow && revealed)
+            _startWave()
+    }
+
+    onRevealedChanged: {
+        if (_initialized)
+            _startWave()
+    }
+
+    on_TokensChanged: {
+        if (_initialized && _useTokenFlow && revealed)
+            _startWave()
     }
 
     onTextChanged: {
         if (_useMorph && text !== _morphCurrent) {
             _morphPrevious = _morphCurrent
             _morphCurrent = text
+            morphSpring.snap(0.0)
             _morphProgress = 0.0
-            _morphProgress = 1.0
+            morphSpring.retarget(1.0, 0.0)
         } else {
             _morphCurrent = text
+            _morphPrevious = ""
+            morphSpring.snap(1.0)
+            _morphProgress = 1.0
         }
     }
 
@@ -103,10 +173,23 @@ Item {
         target: Theme
         function onMotionEnabledChanged() {
             if (!Theme.motionEnabled) {
-                root._animatedValue = root.value
+                root._snapping = true
+                root._waveActive = false
+                root._waveElapsedMs = root._waveDurationMs
+                if (animatedValueSpring.running)
+                    animatedValueSpring.complete()
+                if (trackingSpring.running)
+                    trackingSpring.complete()
+                if (simpleProgressSpring.running)
+                    simpleProgressSpring.complete()
+                if (baseColorAnim.running)
+                    baseColorAnim.complete()
+                root._animatedValue = Qt.binding(function() { return isFinite(root.value) ? root.value : 0 })
+                morphSpring.snap(1.0)
                 root._morphProgress = 1.0
-                root._simpleProgress = root.revealed ? 1.0 : 0.0
-                root._tracking = root._targetTracking
+                root._simpleProgress = Qt.binding(function() { return root.revealed ? 1.0 : 0.0 })
+                root._tracking = Qt.binding(function() { return root._targetTracking })
+                root._snapping = false
             }
         }
     }
@@ -132,7 +215,7 @@ Item {
 
         Behavior on color {
             enabled: Theme.motionEnabled
-            ColorAnimation { duration: Theme.scaledDuration(160) }
+            ColorAnimation { id: baseColorAnim; duration: Theme.scaledDuration(160) }
         }
     }
 
@@ -189,58 +272,24 @@ Item {
                 color: root.color
                 font: baseText.font
 
-                property bool _tokenShown: false
+                readonly property bool _isWhitespace: modelData.trim().length === 0
+                readonly property real _delayMs: _isWhitespace ? 0 : root._tokenDelayMs(index, root._tokens.length)
+                readonly property bool _tokenShown: !Theme.motionEnabled
+                    ? root.revealed
+                    : (root._waveActive
+                        ? (root._waveElapsedMs >= _delayMs ? root.revealed : !root.revealed)
+                        : root.revealed)
                 property real _p: _tokenShown ? 1.0 : 0.0
 
-                opacity: Math.max(0.0, Math.min(1.0, _p))
-                scale: 0.88 + 0.12 * _p
+                opacity: _isWhitespace ? 1.0 : Math.max(0.0, Math.min(1.0, _p))
+                scale: _isWhitespace ? 1.0 : (0.88 + 0.12 * _p)
                 transform: Translate {
-                    y: (1.0 - tokenItem._p) * 14
+                    y: tokenItem._isWhitespace ? 0 : (1.0 - tokenItem._p) * 14
                 }
 
                 Behavior on _p {
-                    enabled: Theme.motionEnabled
+                    enabled: Theme.motionEnabled && !tokenItem._isWhitespace
                     Spring { preset: "expressive" }
-                }
-
-                function _syncToken(immediate) {
-                    tokenTimer.stop()
-                    if (immediate || !Theme.motionEnabled) {
-                        _tokenShown = root.revealed
-                        return
-                    }
-                    var delay = root.revealed
-                        ? Theme.staggerDelay(index, root.staggerMs)
-                        : Theme.staggerDelay(Math.max(0, root._tokens.length - 1 - index), Math.round(root.staggerMs * 0.5))
-                    if (delay <= 0) {
-                        _tokenShown = root.revealed
-                    } else {
-                        tokenTimer.interval = delay
-                        tokenTimer.restart()
-                    }
-                }
-
-                Component.onCompleted: _syncToken(false)
-
-                Connections {
-                    target: root
-                    function onRevealedChanged() {
-                        tokenItem._syncToken(false)
-                    }
-                }
-
-                Connections {
-                    target: Theme
-                    function onMotionEnabledChanged() {
-                        if (!Theme.motionEnabled)
-                            tokenItem._syncToken(true)
-                    }
-                }
-
-                Timer {
-                    id: tokenTimer
-                    repeat: false
-                    onTriggered: tokenItem._tokenShown = root.revealed
                 }
             }
         }

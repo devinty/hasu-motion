@@ -1,12 +1,27 @@
 # Hasu Motion
 
-Hasu Motion is a reusable desktop QML motion toolkit (`Hasu.Motion 1.0`) with physics-based springs, interruptible transitions, shared-element and fluid container transformations, kinetic typography, gesture-driven interactions, GLSL shader effects with software-rendering fallbacks, and adaptive reduced-motion support. See [public component contract](API.md) and [architecture](ARCHITECTURE.md).
+Hasu Motion is a reusable desktop QML motion toolkit (`Hasu.Motion 1.0`) with frame-rate-independent analytical physics springs, interruptible transitions, shared-element and fluid container transformations, kinetic typography, gesture-driven interactions, GLSL shader effects with software-rendering fallbacks, and adaptive reduced-motion support. See [public component contract](API.md), [architecture](ARCHITECTURE.md), and [changelog](CHANGELOG.md).
 
-    cmake -S . -B build -G Ninja
-    cmake --build build
-    ctest --test-dir build --output-on-failure
-    ./build/hasu-gallery
+## Build & Test
+
+    # Debug build + regression tests + gallery smoke test
+    cmake -S . -B build-debug -G Ninja -DCMAKE_BUILD_TYPE=Debug
+    cmake --build build-debug
+    ctest --test-dir build-debug --output-on-failure
+
+    # Release build + tests
+    cmake -S . -B build-release -G Ninja -DCMAKE_BUILD_TYPE=Release
+    cmake --build build-release
+    ctest --test-dir build-release --output-on-failure
+
+    # Run the standalone interactive gallery
+    ./build-release/hasu-gallery
+
+    # QML static check
+    cmake --build build-debug --target hasu_motion_qmllint
 
 Requires Qt 6.8.2 with `Quick`, `QuickControls2`, `ShaderTools`, and matching QML runtime modules. Consumers link `Hasu::Motion`, statically register `Hasu_MotionPlugin`, and `import Hasu.Motion 1.0`.
+
+Automated tests run headless under `QT_QPA_PLATFORM=offscreen` and `QT_QUICK_BACKEND=software`. Visual validation of live `.qsb` GLSL shaders, VSync frame pacing, high-DPI scaling, and touch/trackpad flick feel requires a physical GPU and display backend (OpenGL / Vulkan / Metal / D3D11).
 
 MIT licensed. Material 3 Expressive, end-4 springs and Flutter-style transformations inform the design direction. Source and assets are original.

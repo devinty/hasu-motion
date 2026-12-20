@@ -23,11 +23,13 @@ void main() {
     float lobe2 = exp(-dot(uv - p2, uv - p2) * 4.2);
     float lobe3 = exp(-dot(uv - p3, uv - p3) * 5.6);
 
+    float uInt = clamp(uIntensity, 0.0, 1.0);
     vec3 col = uBase.rgb;
-    col = mix(col, uPrimary.rgb, clamp(lobe1 * 0.62 * uIntensity, 0.0, 0.85));
-    col = mix(col, uSecondary.rgb, clamp(lobe2 * 0.52 * uIntensity, 0.0, 0.80));
-    col += uPrimary.rgb * (lobe3 * 0.14 * uIntensity);
+    col = mix(col, uPrimary.rgb, clamp(lobe1 * 0.62 * uInt, 0.0, 0.85));
+    col = mix(col, uSecondary.rgb, clamp(lobe2 * 0.52 * uInt, 0.0, 0.80));
+    col += uPrimary.rgb * (lobe3 * 0.14 * uInt);
+    col = clamp(col, 0.0, 1.0);
 
-    float alpha = uBase.a * qt_Opacity;
+    float alpha = clamp(uBase.a * qt_Opacity, 0.0, 1.0);
     fragColor = vec4(col * alpha, alpha);
 }

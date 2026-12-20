@@ -1,0 +1,72 @@
+# Changelog
+
+All notable changes to `hasu-motion` are documented in this file.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning follows [Semantic Versioning](https://semver.org/).
+
+## Versioning Proposal
+
+- **Current repository version**: `0.2.0-alpha.1` (CMake project `0.2.0`, QML module `Hasu.Motion 1.0`).
+- **Proposed integration candidate**: `0.2.0-rc.1` once Desktop (`devinty/hasu`) validates the candidate commit SHA from `stabilize/release-readiness`.
+- **Proposed first stable release**: `1.0.0` (or `0.2.0` if Hasu prefers keeping minor alignment with `hasu` and `hasu-kernel` during beta) after physical GPU/display visual verification and cross-repository sign-off.
+- No final stable release tag is published until cross-repository integration validation is complete.
+
+## [Unreleased] — Stabilization (`stabilize/release-readiness`)
+
+### Compatibility
+
+- **Zero breaking changes** to `Hasu.Motion 1.0` public API, property names, defaults, theme color tokens, or CMake target (`Hasu::Motion`).
+- `VERSION.cmake` remains `0.2.0-alpha.1` during concurrent Desktop development; bump to `0.2.0-rc.1` after integration alignment.
+
+### Fixed
+
+- **Binding loss on `Theme.reducedMotion` toggle**: Fixed a critical defect in `Reveal`, `FocusRing`, `ContainerTransform`, and `ExpressiveText` where toggling `Theme.reducedMotion` from `false -> true -> false` permanently overwrote declarative QML bindings (`progress`, `_progress`, `_animatedValue`, `_simpleProgress`, `_tracking`). Now restores bindings cleanly via `Qt.binding(...)` while disabling the `Behavior` synchronously during snap.
+- **`Action` reduced-motion ordering**: Synchronized `Behavior.enabled` updates across all animated properties (`scale`, `radius`, magnetic `offset`, glow `scale`, state-layer `opacity`, label `color`) before completing running animations so `scale` always resolves immediately to `1.0` under reduced motion.
+- **`SpringDynamics` numerical stability & frame-rate independence**: Replaced the fixed-step semi-implicit Euler loop with an exact closed-form analytical damped harmonic oscillator covering underdamped, critically damped, and overdamped regimes. Guarantees identical trajectories across 30/60/120/240 Hz and irregular frame jitter, unconditional stability for extreme stiffness/mass, O(1) step cost, and finite-value guards on `impulse`, `retarget`, `snap`, and `target`.
+- **`SpringDynamics` spurious `settled()` & double-triggering**: Prevented duplicate `onTargetChanged` activation inside `retarget()` and avoided emitting `settled()` when already at rest. Added `Component.onDestruction` cleanup.
+- **`SharedElementScope` & `SharedElement` lifecycle and memory leaks**:
+  - Added immediate flight cancellation when a `targetElement` is destroyed mid-flight (`elementDestroyed()`).
+  - Cleaned up active flights, pending targets, and snapshots when `SharedElementScope` is destroyed or hidden.
+  - Added an LRU cap (`64` entries) for `_snapshots` and cleared `contentDelegate` references on element destruction to prevent unbounded memory retention in long-lived lists.
+  - Prevented rapid same-turn flips from overwriting valid snapshots with never-shown elements or active flying proxies.
+  - Replaced `16 ms` polling `Timer` with a frame-aligned `FrameAnimation` that also tracks live target layout changes mid-flight.
+  - Disabled pointer/keyboard input on flying proxy `Loader`s.
+- **`StaggerGroup` & `StaggerItem` interruption & mount bugs**:
+  - Fixed `StaggerItem` with `animateOnMount: false` animating from `0` to `1` on mount.
+  - Stopped pending `restart()` timers on external `shown` changes, destruction, and reduced motion.
+  - Used `count - 1` when `count > 0` so shrinking dynamic lists do not inherit stale high exit delays from `_highestIndex`.
+- **`ExpressiveText` morph & scaling defects**:
+  - Replaced broken synchronous `0.0 -> 1.0` `Behavior` reset in `mode: "morph"` with an interruptible `SpringDynamics` transition.
+  - Replaced per-character/per-word `Timer` + dual `Connections` allocations with a single frame-synchronized wave driver on the root item (skipping springs for pure whitespace tokens).
+  - Guarded `decimals` (`0..20`) and non-finite `value` to prevent `RangeError` / `NaN` display text.
+- **`InkHalo` cancellation & guards**: Cancelled running `burstAnim`/`fadeAnim` when `!Theme.motionEnabled` or `!visible`, and guarded `burst(x, y)` against non-finite coordinates.
+- **`GestureCard` & `ElasticSheet` interaction & binding fixes**:
+  - Removed unconditional `focus: true` (kept `activeFocusOnTab: true`) to prevent stealing focus from sibling controls.
+  - Clamped `centroid.velocity` to finite `±4000 px/s` to avoid runaway flick spikes.
+  - Eliminated conflicting `target` binding + imperative `retarget()` on `ElasticSheet`'s `heightSpring`; fixed `onDetentChanged` reading stale `_targetHeight`.
+  - Disabled/hidden `ElasticSheet` body container when collapsed to prevent hidden controls trapping Tab focus or clicks.
+  - Added smooth opacity fade-in when resetting a dismissed `GestureCard`.
+- **Shader & idle animation efficiency**:
+  - Gated `AuroraGlow`, `LiquidBackdrop`, `ShimmerEffect`, and `BrandMark` animations on visibility, opacity, and non-zero intensity/speed.
+  - Wrapped `AuroraGlow._phase` (`2π`), `BrandMark._phase` (`4π`), and `LiquidBackdrop._time` (`200π`, exact common period of all 6 shader frequencies) to eliminate float32 precision drift over long uptimes.
+  - Clamped shader outputs and intensities in `aurora.frag`, `glow.frag`, and `sheen.frag` to `[0, 1]` for clean premultiplied-alpha blending.
+  - Reset stale hover/pointer state when disabling `Action`, `MagneticArea`, or `LiquidBackdrop`.
+- **`Theme` non-finite guards**: Guarded `effectiveIntensity`, `scaledSpring`, `scaledDuration`, and `staggerDelay` against `NaN`/`Infinity`/negative step inputs.
+- **Gallery & build hygiene**:
+  - Replaced heap-allocated `new int(0)` with `std::make_shared<int>(0)` in `gallery/main.cpp` `--smoke` mode and raised the smoke watchdog to `15 s`.
+  - Tightened `tests/gallery.cmake` to reject binding loops and QML assignment/undefined errors.
+  - Added `-Wall -Wextra -Wpedantic` (`/W4` on MSVC) to top-level `hasu-gallery` and `motion_interaction` targets.
+  - Added `pragma ComponentBehavior: Bound` across nested-component QML files and removed all unqualified-access and missing-property `qmllint` warnings in shader components.
+
+### Added
+
+- `SharedElementScope.clearSnapshots()` helper (additive) for explicit cache clearing when leaving large views.
+- Expanded automated regression suite in `tests/interaction.cpp` (14 test functions) covering frame-rate independence across 30/60/120/240 Hz, mid-flight destruction, binding preservation across reduced-motion toggles, rapid flips, LRU snapshot capping, non-finite input safety, idle-off animation gating, multi-engine singleton isolation, and micro-benchmarks.
+
+## [0.2.0-alpha.1]
+
+- Phase 1 ("Radical Expressive") toolkit: `SpringDynamics`, `Reveal`, `StaggerGroup`, `StaggerItem`, `ContainerTransform`, `SharedElementScope`, `SharedElement`, `FocusRing`, `InkHalo`, `TogglePill`, `MagneticArea`, `ExpressiveText`, `LiquidBackdrop`, `ShimmerEffect`, `GestureCard`, `ElasticSheet`, extended tonal tokens, and 8-page showcase gallery.
+
+## [0.1.0-alpha.1]
+
+- Initial standalone `Hasu.Motion 1.0` module with `Theme`, `Spring`, `Surface`, `Action`, `BrandMark`, `AuroraGlow`, and gallery.

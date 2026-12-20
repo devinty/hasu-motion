@@ -18,11 +18,20 @@ Item {
         smooth: true
 
         property real _phase: 0
+        readonly property bool _animating: root.breathing && Theme.motionEnabled && root.visible && root.opacity > 0.001
+
+        on_AnimatingChanged: {
+            if (!_animating)
+                _phase = 0
+        }
 
         FrameAnimation {
-            running: root.breathing && Theme.motionEnabled
+            running: markImage._animating
             onTriggered: {
-                markImage._phase += frameTime * (1.2 * Theme.effectiveIntensity)
+                var dt = Math.min(Math.max(0, frameTime), 0.05)
+                var next = markImage._phase + dt * (1.2 * Theme.effectiveIntensity)
+                var period = Math.PI * 4.0
+                markImage._phase = next >= period ? (next % period) : next
             }
         }
 

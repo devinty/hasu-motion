@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 
 Item {
@@ -15,15 +16,18 @@ Item {
         && GraphicsInfo.api !== GraphicsInfo.NullRhi
         && GraphicsInfo.api !== GraphicsInfo.Unknown
 
+    property bool _shaderError: false
     readonly property bool shaderActive: shaderLoader.active
         && shaderLoader.status === Loader.Ready
         && shaderLoader.item !== null
-        && shaderLoader.item.status !== ShaderEffect.Error
+        && !_shaderError
 
+    readonly property real _clampedIntensity: isFinite(intensity) ? Math.max(0.0, Math.min(1.0, intensity)) : 0.0
     property real _progress: -0.35
 
     SequentialAnimation {
         running: root.running && Theme.motionEnabled && root.visible
+            && root.opacity > 0.001 && root._clampedIntensity > 0.001
         loops: Animation.Infinite
 
         NumberAnimation {
@@ -49,12 +53,19 @@ Item {
             id: shaderLoader
             anchors.fill: parent
             active: root.shaderSupported && root.running
+            onActiveChanged: {
+                if (!active)
+                    root._shaderError = false
+            }
             sourceComponent: ShaderEffect {
+                id: fx
                 property real uProgress: Theme.motionEnabled ? root._progress : 0.5
                 property real uWidth: root.bandWidth
-                property real uIntensity: Theme.motionEnabled ? root.intensity : root.intensity * 0.35
+                property real uIntensity: Theme.motionEnabled ? root._clampedIntensity : root._clampedIntensity * 0.35
                 property color uColor: root.color
                 fragmentShader: "qrc:/hasu/motion/sheen.frag.qsb"
+                onStatusChanged: root._shaderError = (fx.status === ShaderEffect.Error)
+                Component.onCompleted: root._shaderError = (fx.status === ShaderEffect.Error)
             }
         }
 
@@ -73,7 +84,7 @@ Item {
                 gradient: Gradient {
                     orientation: Gradient.Horizontal
                     GradientStop { position: 0.0; color: "transparent" }
-                    GradientStop { position: 0.5; color: Qt.rgba(root.color.r, root.color.g, root.color.b, Theme.motionEnabled ? root.intensity : root.intensity * 0.35) }
+                    GradientStop { position: 0.5; color: Qt.rgba(root.color.r, root.color.g, root.color.b, Theme.motionEnabled ? root._clampedIntensity : root._clampedIntensity * 0.35) }
                     GradientStop { position: 1.0; color: "transparent" }
                 }
             }

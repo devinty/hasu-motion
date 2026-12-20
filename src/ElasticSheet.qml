@@ -22,6 +22,16 @@ Item {
 
     property real _dragStartHeight: collapsedHeight
     property real _lastVy: 0
+    property bool _completed: false
+    property real _pendingVelocity: 0
+    property bool _hasPendingVelocity: false
+
+    function _clampVelocity(v) {
+        if (!isFinite(v))
+            return 0
+        var maxV = 4000
+        return Math.max(-maxV, Math.min(maxV, v))
+    }
 
     function _heightForDetent(name) {
         switch (name) {
@@ -61,17 +71,45 @@ Item {
     SpringDynamics {
         id: heightSpring
         preset: root.springPreset
-        target: root._targetHeight
     }
 
-    on_TargetHeightChanged: {
-        if (!dragHandler.active)
-            heightSpring.retarget(_targetHeight)
+    Component.onCompleted: {
+        _completed = true
+        heightSpring.target = _targetHeight
+        heightSpring.snap(_targetHeight)
+    }
+
+    onDetentChanged: {
+        if (!_completed || dragHandler.active)
+            return
+        var vel = _hasPendingVelocity ? _pendingVelocity : undefined
+        _hasPendingVelocity = false
+        _pendingVelocity = 0
+        heightSpring.retarget(_heightForDetent(detent), vel)
     }
 
     onHeightChanged: {
-        if (!dragHandler.active && !heightSpring.running)
+        if (!_completed || dragHandler.active)
+            return
+        if (!heightSpring.running)
             heightSpring.snap(_targetHeight)
+        else
+            heightSpring.retarget(_targetHeight)
+    }
+
+    onCollapsedHeightChanged: {
+        if (_completed && !dragHandler.active)
+            heightSpring.retarget(_targetHeight)
+    }
+
+    onHalfRatioChanged: {
+        if (_completed && !dragHandler.active && detent === "half")
+            heightSpring.retarget(_targetHeight)
+    }
+
+    onExpandedRatioChanged: {
+        if (_completed && !dragHandler.active && detent === "expanded")
+            heightSpring.retarget(_targetHeight)
     }
 
     // Backdrop scrim
@@ -98,7 +136,9 @@ Item {
         outlined: true
         cornerRadius: Theme.cornerLarge
         clip: true
-        focus: true
+        activeFocusOnTab: true
+        Accessible.role: Accessible.Pane
+        Accessible.name: qsTr("Bottom sheet")
 
         Keys.onEscapePressed: function(event) {
             if (root.detent !== "collapsed") {
@@ -133,6 +173,8 @@ Item {
             width: parent.width
             height: 44
             z: 2
+            Accessible.role: Accessible.Button
+            Accessible.name: qsTr("Resize sheet")
 
             Rectangle {
                 width: 44
@@ -142,7 +184,15 @@ Item {
                 color: dragHandler.active ? Theme.accent : Theme.outlineStrong
                 Behavior on color {
                     enabled: Theme.motionEnabled
-                    ColorAnimation { duration: Theme.scaledDuration(120) }
+                    ColorAnimation { id: handleColorAnim; duration: Theme.scaledDuration(120) }
+                }
+            }
+
+            Connections {
+                target: Theme
+                function onMotionEnabledChanged() {
+                    if (!Theme.motionEnabled && handleColorAnim.running)
+                        handleColorAnim.complete()
                 }
             }
 
@@ -163,7 +213,7 @@ Item {
                         root._lastVy = 0
                         heightSpring.snap(heightSpring.value)
                     } else {
-                        var velocityHeight = -root._lastVy
+                        var velocityHeight = root._clampVelocity(-root._lastVy)
                         var projected = heightSpring.value + velocityHeight * 0.14
                         var cDist = Math.abs(projected - root.collapsedHeight)
                         var hDist = Math.abs(projected - root.halfHeight)
@@ -175,8 +225,13 @@ Item {
                         else if (hDist <= cDist)
                             nextDetent = "half"
 
-                        root.detent = nextDetent
-                        heightSpring.retarget(root._heightForDetent(nextDetent), velocityHeight)
+                        if (root.detent !== nextDetent) {
+                            root._pendingVelocity = velocityHeight
+                            root._hasPendingVelocity = true
+                            root.detent = nextDetent
+                        } else {
+                            heightSpring.retarget(root._heightForDetent(nextDetent), velocityHeight)
+                        }
                     }
                 }
 
@@ -191,7 +246,7 @@ Item {
                         clampedH = root.collapsedHeight - (root.collapsedHeight - rawH) * 0.25
                     }
                     heightSpring.snap(Math.max(40, clampedH))
-                    root._lastVy = centroid.velocity.y
+                    root._lastVy = root._clampVelocity(centroid.velocity.y)
                 }
             }
         }
@@ -205,6 +260,8 @@ Item {
             anchors.leftMargin: Theme.spaceLg
             anchors.rightMargin: Theme.spaceLg
             anchors.bottomMargin: Theme.spaceMd
+            visible: root.detent !== "collapsed" || root.progress > 0.01
+            enabled: root.detent !== "collapsed" || root.progress > 0.05
         }
     }
 }

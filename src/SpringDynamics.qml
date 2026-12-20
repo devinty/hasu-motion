@@ -19,107 +19,184 @@ QtObject {
 
     property bool _completed: false
     property bool _active: false
+    property bool _retargeting: false
 
     signal settled()
 
+    function _velocityEpsilon() {
+        var eps = (isFinite(epsilon) && epsilon > 0) ? epsilon : 0.01
+        return eps * 12.0
+    }
+
+    function _shouldAnimate() {
+        var eps = (isFinite(epsilon) && epsilon > 0) ? epsilon : 0.01
+        return Math.abs(target - value) > eps || Math.abs(velocity) > _velocityEpsilon()
+    }
+
+    function _snapAndMaybeSettle(newValue, emitSettled) {
+        var wasActive = _active
+        var changed = false
+        _active = false
+        velocity = 0
+        if (newValue !== undefined && isFinite(newValue)) {
+            changed = (value !== newValue)
+            value = newValue
+        }
+        if (emitSettled && (wasActive || changed))
+            settled()
+    }
+
     function impulse(deltaVelocity) {
+        if (!isFinite(deltaVelocity))
+            return
         if (!enabled) {
-            snap(target)
+            _snapAndMaybeSettle(target, true)
             return
         }
-        velocity += deltaVelocity
-        _active = true
+        var nextVel = velocity + deltaVelocity
+        if (!isFinite(nextVel))
+            return
+        velocity = nextVel
+        if (_shouldAnimate())
+            _active = true
     }
 
     function snap(newValue) {
         _active = false
         velocity = 0
-        if (newValue !== undefined)
+        if (newValue !== undefined && isFinite(newValue))
             value = newValue
     }
 
     function retarget(newTarget, newVelocity) {
-        if (newVelocity !== undefined)
-            velocity = newVelocity
-        target = newTarget
+        if (!isFinite(newTarget))
+            return
         if (!enabled) {
-            snap(newTarget)
+            _retargeting = true
+            target = newTarget
+            _retargeting = false
+            _snapAndMaybeSettle(newTarget, true)
             return
         }
-        if (Math.abs(target - value) > epsilon || Math.abs(velocity) > epsilon * 10)
+        if (newVelocity !== undefined && isFinite(newVelocity))
+            velocity = newVelocity
+        _retargeting = true
+        target = newTarget
+        _retargeting = false
+        if (_shouldAnimate()) {
             _active = true
+        } else {
+            _snapAndMaybeSettle(newTarget, true)
+        }
+    }
+
+    // Exact analytical damped harmonic oscillator step (frame-rate independent, unconditionally stable).
+    function _advance(dt) {
+        if (!isFinite(dt) || dt <= 0)
+            dt = 0.016
+        if (dt > 0.05)
+            dt = 0.05
+
+        var k = (isFinite(root.stiffness) && root.stiffness > 0) ? Math.max(1.0, root.stiffness) : 260.0
+        var m = (isFinite(root.mass) && root.mass > 0) ? Math.max(0.01, root.mass) : 1.0
+        var zeta = (isFinite(root.dampingRatio) && root.dampingRatio > 0) ? Math.max(0.05, root.dampingRatio) : 0.62
+        var eps = (isFinite(root.epsilon) && root.epsilon > 0) ? root.epsilon : 0.01
+
+        var tgt = isFinite(root.target) ? root.target : 0.0
+        var x0 = (isFinite(root.value) ? root.value : tgt) - tgt
+        var v0 = isFinite(root.velocity) ? root.velocity : 0.0
+        var omega0 = Math.sqrt(k / m)
+
+        var x1 = 0.0
+        var v1 = 0.0
+
+        if (zeta < 0.9999) {
+            // Underdamped
+            var omegaD = omega0 * Math.sqrt(1.0 - zeta * zeta)
+            var decay = Math.exp(-zeta * omega0 * dt)
+            var cosT = Math.cos(omegaD * dt)
+            var sinT = Math.sin(omegaD * dt)
+            var coeff = (v0 + zeta * omega0 * x0) / omegaD
+            x1 = decay * (x0 * cosT + coeff * sinT)
+            v1 = decay * ((coeff * omegaD - zeta * omega0 * x0) * cosT
+                          - (x0 * omegaD + zeta * omega0 * coeff) * sinT)
+        } else if (zeta <= 1.0001) {
+            // Critically damped
+            var cDecay = Math.exp(-omega0 * dt)
+            var b = v0 + omega0 * x0
+            x1 = cDecay * (x0 + b * dt)
+            v1 = cDecay * (b - omega0 * (x0 + b * dt))
+        } else {
+            // Overdamped
+            var rootTerm = Math.sqrt(zeta * zeta - 1.0)
+            var r1 = -omega0 * (zeta - rootTerm)
+            var r2 = -omega0 * (zeta + rootTerm)
+            var denom = r1 - r2
+            var c2 = (r1 * x0 - v0) / denom
+            var c1 = x0 - c2
+            var e1 = Math.exp(r1 * dt)
+            var e2 = Math.exp(r2 * dt)
+            x1 = c1 * e1 + c2 * e2
+            v1 = c1 * r1 * e1 + c2 * r2 * e2
+        }
+
+        if (!isFinite(x1) || !isFinite(v1)) {
+            root.value = tgt
+            root.velocity = 0
+            root._active = false
+            root.settled()
+            return
+        }
+
+        var nextVal = tgt + x1
+        if (Math.abs(x1) <= eps && Math.abs(v1) <= eps * 12.0) {
+            root.value = tgt
+            root.velocity = 0
+            root._active = false
+            root.settled()
+        } else {
+            root.velocity = v1
+            root.value = nextVal
+        }
     }
 
     Component.onCompleted: {
         _completed = true
+        if (!isFinite(target))
+            target = 0
         if (!animateOnMount || !enabled) {
             value = target
             velocity = 0
             _active = false
-        } else if (Math.abs(target - value) > epsilon) {
+        } else if (_shouldAnimate()) {
             _active = true
         }
     }
 
+    Component.onDestruction: {
+        _active = false
+    }
+
     onTargetChanged: {
-        if (!_completed)
+        if (!_completed || _retargeting)
+            return
+        if (!isFinite(target))
             return
         if (!enabled) {
-            value = target
-            velocity = 0
-            _active = false
-            settled()
+            _snapAndMaybeSettle(target, true)
             return
         }
-        if (Math.abs(target - value) > epsilon || Math.abs(velocity) > epsilon * 10)
+        if (_shouldAnimate())
             _active = true
     }
 
     onEnabledChanged: {
-        if (!enabled && _completed) {
-            value = target
-            velocity = 0
-            _active = false
-            settled()
-        }
+        if (!enabled && _completed)
+            _snapAndMaybeSettle(target, true)
     }
 
     property FrameAnimation _driver: FrameAnimation {
         running: root._active && root.enabled
-        onTriggered: {
-            var dt = frameTime
-            if (dt <= 0)
-                dt = 0.016
-            if (dt > 0.05)
-                dt = 0.05
-
-            var k = Math.max(1.0, root.stiffness)
-            var m = Math.max(0.1, root.mass)
-            var zeta = Math.max(0.05, root.dampingRatio)
-            var c = 2.0 * zeta * Math.sqrt(k * m)
-
-            var steps = Math.max(1, Math.ceil(dt / 0.004))
-            var h = dt / steps
-            var v = root.value
-            var vel = root.velocity
-            var tgt = root.target
-
-            for (var i = 0; i < steps; ++i) {
-                var displacement = v - tgt
-                var accel = (-k * displacement - c * vel) / m
-                vel += accel * h
-                v += vel * h
-            }
-
-            if (Math.abs(v - tgt) <= root.epsilon && Math.abs(vel) <= root.epsilon * 12) {
-                root.value = tgt
-                root.velocity = 0
-                root._active = false
-                root.settled()
-            } else {
-                root.velocity = vel
-                root.value = v
-            }
-        }
+        onTriggered: root._advance(frameTime)
     }
 }

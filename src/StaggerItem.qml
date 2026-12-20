@@ -21,16 +21,18 @@ Reveal {
     function _applyTarget(immediate) {
         staggerTimer.stop()
         if (immediate || !Theme.motionEnabled) {
-            root.shown = root.targetShown
+            root._snapShown(root.targetShown)
             return
         }
         var delay = 0
         if (root.targetShown) {
             delay = Theme.staggerDelay(root.index, root.stepDelay)
         } else {
-            var exitStep = Math.round(root.stepDelay * 0.65)
+            var exitStep = Math.round((isFinite(root.stepDelay) ? root.stepDelay : 45) * 0.65)
             if (root.group && root.group.reverseOnExit) {
-                var maxIdx = Math.max(root.count - 1, root.group._highestIndex, root.index)
+                var maxIdx = root.count > 0
+                    ? Math.max(0, root.count - 1)
+                    : Math.max(root.group._highestIndex, root.index)
                 delay = Theme.staggerDelay(Math.max(0, maxIdx - root.index), exitStep)
             } else {
                 delay = Theme.staggerDelay(root.index, exitStep)
@@ -51,8 +53,12 @@ Reveal {
         if (targetShown) {
             _applyTarget(!animateOnMount)
         } else {
-            shown = false
+            root._snapShown(false)
         }
+    }
+
+    Component.onDestruction: {
+        staggerTimer.stop()
     }
 
     onIndexChanged: {
@@ -76,7 +82,7 @@ Reveal {
         function onMotionEnabledChanged() {
             if (!Theme.motionEnabled) {
                 staggerTimer.stop()
-                root.shown = root.targetShown
+                root._snapShown(root.targetShown)
             }
         }
     }

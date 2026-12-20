@@ -53,16 +53,23 @@ Item {
         }
     }
 
+    property bool _snapping: false
+
     Behavior on progress {
-        enabled: Theme.motionEnabled
-        Spring { preset: root.springPreset }
+        enabled: Theme.motionEnabled && !root._snapping
+        Spring { id: progressSpring; preset: root.springPreset }
     }
 
     Connections {
         target: Theme
         function onMotionEnabledChanged() {
-            if (!Theme.motionEnabled)
-                root.progress = root.expanded ? 1.0 : 0.0
+            if (!Theme.motionEnabled) {
+                root._snapping = true
+                if (progressSpring.running)
+                    progressSpring.complete()
+                root.progress = Qt.binding(function() { return root.expanded ? 1.0 : 0.0 })
+                root._snapping = false
+            }
         }
     }
 

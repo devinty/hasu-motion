@@ -13,14 +13,44 @@ Button {
     property real _hoverOffsetY: 0
 
     readonly property bool _motionActive: Theme.motionEnabled
+    readonly property bool _magneticActive: control.enabled && control.magnetic && control._motionActive
+
+    function _resetMagneticOffset() {
+        control._hoverOffsetX = 0
+        control._hoverOffsetY = 0
+    }
+
+    on_MagneticActiveChanged: {
+        if (!_magneticActive)
+            _resetMagneticOffset()
+    }
+
     on_MotionActiveChanged: {
+        // Set behavior enablement synchronously before completing running animations so
+        // binding re-evaluation on control.scale/radius does not trigger a new spring.
         scaleBehavior.enabled = _motionActive
         radiusBehavior.enabled = _motionActive
+        offsetXBehavior.enabled = _motionActive
+        offsetYBehavior.enabled = _motionActive
+        glowScaleBehavior.enabled = _motionActive
+        stateOpacityBehavior.enabled = _motionActive
+        labelColorBehavior.enabled = _motionActive
         if (!_motionActive) {
+            _resetMagneticOffset()
             if (scaleSpring.running)
                 scaleSpring.complete()
             if (radiusSpring.running)
                 radiusSpring.complete()
+            if (offsetXSpring.running)
+                offsetXSpring.complete()
+            if (offsetYSpring.running)
+                offsetYSpring.complete()
+            if (glowScaleSpring.running)
+                glowScaleSpring.complete()
+            if (stateOpacityAnim.running)
+                stateOpacityAnim.complete()
+            if (labelColorAnim.running)
+                labelColorAnim.complete()
         }
     }
 
@@ -38,8 +68,9 @@ Button {
         font.bold: true
 
         Behavior on color {
-            enabled: Theme.motionEnabled
-            ColorAnimation { duration: Theme.scaledDuration(160) }
+            id: labelColorBehavior
+            enabled: control._motionActive
+            ColorAnimation { id: labelColorAnim; duration: Theme.scaledDuration(160) }
         }
     }
 
@@ -67,14 +98,15 @@ Button {
             color: control.emphasized ? Theme.onAccent : Theme.accent
             opacity: !control.enabled ? 0 : (control.down ? 0.16 : (control.hovered ? 0.08 : 0.0))
             Behavior on opacity {
-                enabled: Theme.motionEnabled
-                NumberAnimation { duration: Theme.scaledDuration(140) }
+                id: stateOpacityBehavior
+                enabled: control._motionActive
+                NumberAnimation { id: stateOpacityAnim; duration: Theme.scaledDuration(140) }
             }
         }
 
         // Optional radial aura on hover/press
         Rectangle {
-            visible: control.glow && (control.hovered || control.down)
+            visible: control.glow && control.enabled && (control.hovered || control.down)
             width: Math.max(bg.width, bg.height) * 1.4
             height: width
             radius: width * 0.5
@@ -83,28 +115,31 @@ Button {
             opacity: control.down ? 0.16 : 0.09
             scale: control.down ? 0.92 : 1.0
             Behavior on scale {
-                enabled: Theme.motionEnabled
-                Spring { preset: "snappy" }
+                id: glowScaleBehavior
+                enabled: control._motionActive
+                Spring { id: glowScaleSpring; preset: "snappy" }
             }
         }
     }
 
     transform: Translate {
-        x: control.magnetic && Theme.motionEnabled ? control._hoverOffsetX : 0
-        y: control.magnetic && Theme.motionEnabled ? control._hoverOffsetY : 0
+        x: control._magneticActive ? control._hoverOffsetX : 0
+        y: control._magneticActive ? control._hoverOffsetY : 0
         Behavior on x {
-            enabled: Theme.motionEnabled
-            Spring { preset: "snappy" }
+            id: offsetXBehavior
+            enabled: control._motionActive
+            Spring { id: offsetXSpring; preset: "snappy" }
         }
         Behavior on y {
-            enabled: Theme.motionEnabled
-            Spring { preset: "snappy" }
+            id: offsetYBehavior
+            enabled: control._motionActive
+            Spring { id: offsetYSpring; preset: "snappy" }
         }
     }
 
     HoverHandler {
         id: hoverHandler
-        enabled: control.enabled && control.magnetic && Theme.motionEnabled
+        enabled: control._magneticActive
         onPointChanged: {
             if (!hovered || control.width <= 0 || control.height <= 0)
                 return
@@ -115,14 +150,12 @@ Button {
             control._hoverOffsetY = Math.max(-maxShift, Math.min(maxShift, ny * maxShift))
         }
         onHoveredChanged: {
-            if (!hovered) {
-                control._hoverOffsetX = 0
-                control._hoverOffsetY = 0
-            }
+            if (!hovered)
+                control._resetMagneticOffset()
         }
     }
 
-    scale: !control._motionActive ? 1 : (control.down ? 0.96 : (control.hovered ? 1.02 : 1))
+    scale: !control._motionActive || !control.enabled ? 1 : (control.down ? 0.96 : (control.hovered ? 1.02 : 1))
     Behavior on scale {
         id: scaleBehavior
         enabled: control._motionActive
