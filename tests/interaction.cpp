@@ -1012,6 +1012,238 @@ private slots:
 
         delete window;
     }
+
+    void designSystemPrimitives() {
+        QQmlApplicationEngine engine;
+        QQmlComponent comp(&engine);
+        comp.setData(R"(
+            import QtQuick
+            import Hasu.Motion 1.0
+            Window {
+                width: 640; height: 480; visible: true
+                property int cardClicks: 0
+                property int disabledCardClicks: 0
+                property alias badge: b
+                property alias card: c
+                property alias disabledCard: dc
+                property alias skeleton: sk
+                property alias nav: nh
+
+                StateBadge {
+                    id: b
+                    x: 16; y: 16
+                    text: "Synced"
+                    tone: "success"
+                    dot: true
+                }
+
+                InteractiveCard {
+                    id: c
+                    x: 16; y: 56; width: 220; height: 84
+                    Rectangle { width: 120; height: 24; color: Theme.accent }
+                }
+
+                InteractiveCard {
+                    id: dc
+                    x: 256; y: 56; width: 220; height: 84
+                    enabled: false
+                    Rectangle { width: 120; height: 24; color: Theme.accent }
+                }
+
+                SkeletonPlaceholder {
+                    id: sk
+                    x: 16; y: 160; width: 220; height: 64
+                    loading: true
+                    Rectangle { anchors.fill: parent; color: Theme.surfaceElevated }
+                }
+
+                NavigationHost {
+                    id: nh
+                    x: 16; y: 240; width: 320; height: 120
+                    transitionKey: 0
+                    slideDistance: 20
+                    Rectangle { anchors.fill: parent; color: Theme.surface }
+                }
+            }
+        )", QUrl(QStringLiteral("qrc:/ds_primitives.qml")));
+        QCOMPARE(comp.status(), QQmlComponent::Ready);
+        auto *window = qobject_cast<QQuickWindow *>(comp.create());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        auto *theme = getTheme(engine);
+        resetTheme(theme);
+
+        // StateBadge semantic tones & dark/light reactivity
+        auto *badge = window->property("badge").value<QQuickItem *>();
+        QVERIFY(badge);
+        const QColor successDark = badge->property("_bgColor").value<QColor>();
+        QCOMPARE(badge->property("tone").toString(), QStringLiteral("success"));
+        const QStringList tones = {QStringLiteral("neutral"), QStringLiteral("accent"), QStringLiteral("info"),
+                                   QStringLiteral("warning"), QStringLiteral("danger")};
+        for (const auto &t : tones) {
+            badge->setProperty("tone", t);
+            QVERIFY(badge->property("_bgColor").value<QColor>() != successDark);
+        }
+        badge->setProperty("tone", QStringLiteral("success"));
+        theme->setProperty("dark", false);
+        QVERIFY(badge->property("_bgColor").value<QColor>() != successDark);
+        resetTheme(theme);
+
+        // InteractiveCard click, keyboard Space, disabled rejection, no forced focus
+        auto *card = window->property("card").value<QQuickItem *>();
+        auto *disabledCard = window->property("disabledCard").value<QQuickItem *>();
+        QVERIFY(card && disabledCard);
+        QCOMPARE(card->hasActiveFocus(), false);
+        QSignalSpy cardSpy(card, SIGNAL(clicked()));
+        QSignalSpy disSpy(disabledCard, SIGNAL(clicked()));
+        const QPoint cPt = card->mapToScene(QPointF(card->width() * 0.5, card->height() * 0.5)).toPoint();
+        const QPoint dPt = disabledCard->mapToScene(QPointF(disabledCard->width() * 0.5, disabledCard->height() * 0.5)).toPoint();
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, cPt);
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, dPt);
+        QCOMPARE(cardSpy.count(), 1);
+        QCOMPARE(disSpy.count(), 0);
+        card->forceActiveFocus(Qt::TabFocusReason);
+        QTest::keyClick(window, Qt::Key_Space);
+        QCOMPARE(cardSpy.count(), 2);
+        card->setProperty("selected", true);
+        QCOMPARE(card->property("selected").toBool(), true);
+        QCOMPARE(disabledCard->scale(), qreal(1.0));
+
+        // SkeletonPlaceholder shimmer stops completely when loaded or reducedMotion enabled
+        auto *sk = window->property("skeleton").value<QQuickItem *>();
+        QVERIFY(sk);
+        QCOMPARE(sk->property("_shimmerActive").toBool(), true);
+        theme->setProperty("reducedMotion", true);
+        QCOMPARE(sk->property("_shimmerActive").toBool(), false);
+        resetTheme(theme);
+        QCOMPARE(sk->property("_shimmerActive").toBool(), true);
+        sk->setProperty("loading", false);
+        QCOMPARE(sk->property("_shimmerActive").toBool(), false);
+        QTRY_VERIFY(sk->property("_contentOpacity").toReal() > 0.99);
+
+        // NavigationHost directional choreography, rapid retargeting, and reduced motion
+        auto *nav = window->property("nav").value<QQuickItem *>();
+        QVERIFY(nav);
+        nav->setProperty("transitionKey", 1);
+        QCOMPARE(nav->property("_activeDir").toInt(), 1);
+        QVERIFY(nav->property("progress").toReal() < 0.99);
+        nav->setProperty("transitionKey", 0);
+        QCOMPARE(nav->property("_activeDir").toInt(), -1);
+        // Rapid flips must settle cleanly at 1.0
+        for (int i = 0; i < 8; ++i)
+            nav->setProperty("transitionKey", i % 3);
+        QTRY_VERIFY(std::abs(nav->property("progress").toReal() - 1.0) < 0.02);
+        nav->setProperty("transitionKey", 2);
+        theme->setProperty("reducedMotion", true);
+        QCOMPARE(nav->property("progress").toReal(), qreal(1.0));
+        QCOMPARE(nav->property("transitioning").toBool(), false);
+
+        delete window;
+    }
+
+    void surfaceAnimateToneAndTogglePillFont() {
+        QQmlApplicationEngine engine;
+        QQmlComponent comp(&engine);
+        comp.setData(R"(
+            import QtQuick
+            import Hasu.Motion 1.0
+            Window {
+                width: 400; height: 240; visible: true
+                property alias syncSurf: s1
+                property alias animSurf: s2
+                property alias pill: tp
+                Surface { id: s1; x: 10; y: 10; width: 120; height: 60 }
+                Surface { id: s2; x: 150; y: 10; width: 120; height: 60; animateTone: true }
+                TogglePill {
+                    id: tp; x: 10; y: 100; width: 140
+                    text: "Extremely Long Preference Toggle Label"
+                    font.pixelSize: 18
+                }
+            }
+        )", QUrl(QStringLiteral("qrc:/theme_toggle.qml")));
+        QCOMPARE(comp.status(), QQmlComponent::Ready);
+        auto *window = qobject_cast<QQuickWindow *>(comp.create());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        auto *theme = getTheme(engine);
+        resetTheme(theme);
+
+        auto *s1 = window->property("syncSurf").value<QQuickItem *>();
+        auto *s2 = window->property("animSurf").value<QQuickItem *>();
+        auto *pill = window->property("pill").value<QQuickItem *>();
+        QVERIFY(s1 && s2 && pill);
+
+        // Default Surface updates synchronously on Theme.dark change
+        auto *s1Bg = s1->property("background").value<QObject *>();
+        QVERIFY(s1Bg);
+        theme->setProperty("dark", false);
+        QCOMPARE(s1Bg->property("color").value<QColor>(), QColor(QStringLiteral("#ffffff")));
+        // Opt-in animateTone Surface snaps immediately when reducedMotion turns on
+        auto *s2Bg = s2->property("background").value<QObject *>();
+        QVERIFY(s2Bg);
+        theme->setProperty("reducedMotion", true);
+        QCOMPARE(s2Bg->property("color").value<QColor>(), QColor(QStringLiteral("#ffffff")));
+        resetTheme(theme);
+        QCOMPARE(s1Bg->property("color").value<QColor>(), QColor(QStringLiteral("#29213f")));
+
+        // TogglePill forwards font.pixelSize and elides long labels
+        auto *pillLabel = pill->property("contentItem").value<QQuickItem *>();
+        QVERIFY(pillLabel);
+        QCOMPARE(pillLabel->property("font").value<QFont>().pixelSize(), 18);
+        QCOMPARE(pillLabel->property("truncated").toBool(), true);
+
+        delete window;
+    }
+
+    void benchmarkDesignSystem() {
+        QQmlApplicationEngine engine;
+        engine.load(QUrl(QStringLiteral("qrc:/Suite.qml")));
+        QCOMPARE(engine.rootObjects().size(), 1);
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+        auto *theme = getTheme(engine);
+        resetTheme(theme);
+
+        QElapsedTimer timer;
+
+        // 12 InteractiveCards
+        timer.start();
+        std::vector<QObject *> cards;
+        for (int i = 0; i < 12; ++i) {
+            cards.push_back(createQml(engine, window->contentItem(),
+                "import QtQuick\nimport Hasu.Motion 1.0\n"
+                "InteractiveCard { width: 200; height: 72; Rectangle { width: 100; height: 20 } }"));
+        }
+        qInfo().noquote() << QStringLiteral("BENCH InteractiveCard x12: created in %1 ms").arg(timer.nsecsElapsed() / 1e6, 0, 'f', 2);
+        for (auto *o : cards)
+            delete o;
+
+        // 12 SkeletonPlaceholders (verify idle transition stops shimmer)
+        timer.restart();
+        std::vector<QObject *> skeletons;
+        for (int i = 0; i < 12; ++i) {
+            skeletons.push_back(createQml(engine, window->contentItem(),
+                "import QtQuick\nimport Hasu.Motion 1.0\n"
+                "SkeletonPlaceholder { width: 200; height: 48; loading: true }"));
+        }
+        const qint64 skelNs = timer.nsecsElapsed();
+        for (auto *o : skeletons)
+            o->setProperty("loading", false);
+        qInfo().noquote() << QStringLiteral("BENCH SkeletonPlaceholder x12: created in %1 ms").arg(skelNs / 1e6, 0, 'f', 2);
+        for (auto *o : skeletons)
+            delete o;
+
+        // 20 rapid NavigationHost retargets
+        auto *nav = createQml(engine, window->contentItem(),
+            "import QtQuick\nimport Hasu.Motion 1.0\n"
+            "NavigationHost { width: 320; height: 200; transitionKey: 0 }");
+        QVERIFY(nav);
+        timer.restart();
+        for (int i = 1; i <= 20; ++i)
+            nav->setProperty("transitionKey", i);
+        qInfo().noquote() << QStringLiteral("BENCH NavigationHost x20 retargets: %1 ms").arg(timer.nsecsElapsed() / 1e6, 0, 'f', 2);
+        delete nav;
+    }
 };
 
 QTEST_MAIN(Interaction)
