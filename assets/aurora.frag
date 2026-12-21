@@ -11,7 +11,14 @@ layout(std140, binding = 0) uniform Parameters {
     vec4 uPrimary;
     vec4 uSecondary;
     float uIntensity;
+    float uRadius;
+    vec2 uSize;
 };
+
+float sdRoundedBox(vec2 p, vec2 b, float r) {
+    vec2 q = abs(p) - b + vec2(r);
+    return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
+}
 
 void main() {
     vec2 uv = qt_TexCoord0;
@@ -30,6 +37,11 @@ void main() {
     col += uPrimary.rgb * (lobe3 * 0.14 * uInt);
     col = clamp(col, 0.0, 1.0);
 
-    float alpha = clamp(uBase.a * qt_Opacity, 0.0, 1.0);
+    vec2 size = max(vec2(1.0), uSize);
+    float r = clamp(uRadius, 0.0, min(size.x, size.y) * 0.5);
+    float edgeDist = sdRoundedBox(uv * size - size * 0.5, size * 0.5, r);
+    float cornerMask = (r > 0.0) ? (1.0 - smoothstep(-0.75, 0.75, edgeDist)) : 1.0;
+
+    float alpha = clamp(uBase.a * qt_Opacity * cornerMask, 0.0, 1.0);
     fragColor = vec4(col * alpha, alpha);
 }

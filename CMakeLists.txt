@@ -28,6 +28,10 @@ set(HASU_MOTION_QML_FILES
     ShimmerEffect
     GestureCard
     ElasticSheet
+    StateBadge
+    InteractiveCard
+    SkeletonPlaceholder
+    NavigationHost
 )
 
 set_source_files_properties(src/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
@@ -59,6 +63,9 @@ if(PROJECT_IS_TOP_LEVEL)
         gallery/pages/TypographyPage.qml
         gallery/pages/ShadersPage.qml
         gallery/pages/GesturesPage.qml
+        gallery/pages/LayoutsPage.qml
+        gallery/pages/WorkspacePage.qml
+        gallery/pages/NavigationDemoPage.qml
     )
     target_link_libraries(hasu-gallery PRIVATE Hasu::Motion Qt6::Quick Qt6::QuickControls2)
     if(MSVC)

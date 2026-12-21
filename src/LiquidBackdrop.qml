@@ -85,7 +85,7 @@ Item {
     Rectangle {
         anchors.fill: parent
         radius: root.cornerRadius
-        color: root.baseColor
+        color: root.shaderActive ? "transparent" : root.baseColor
         clip: true
 
         Loader {
@@ -104,6 +104,8 @@ Item {
                 property color uPrimary: root.primaryColor
                 property color uSecondary: root.secondaryColor
                 property real uIntensity: root._clampedIntensity
+                property real uRadius: isFinite(root.cornerRadius) ? Math.max(0, root.cornerRadius) : 0
+                property size uSize: Qt.size(Math.max(1, root.width), Math.max(1, root.height))
                 fragmentShader: "qrc:/hasu/motion/aurora.frag.qsb"
                 onStatusChanged: root._shaderError = (fx.status === ShaderEffect.Error)
                 Component.onCompleted: root._shaderError = (fx.status === ShaderEffect.Error)

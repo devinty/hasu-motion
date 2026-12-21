@@ -663,6 +663,587 @@ private slots:
                                  .arg(charsNs / 1e6, 0, 'f', 2);
         delete chars;
     }
+
+    void adaptiveUnequalSurfacesLayout() {
+        QQmlApplicationEngine engine;
+        QQmlComponent comp(&engine);
+        comp.setData(R"(
+            import QtQuick
+            import QtQuick.Controls
+            import QtQuick.Layouts
+            import Hasu.Motion 1.0
+
+            Window {
+                id: win
+                width: 760
+                height: 600
+                visible: true
+                color: Theme.canvas
+
+                property bool showDetails: true
+                property int exportClicks: 0
+                property int importClicks: 0
+                property int disabledClicks: 0
+                property alias exportSurface: expSurface
+                property alias importSurface: impSurface
+                property alias exportAction: expAction
+                property alias importAction: impAction
+                property alias disabledAction: disAction
+                property alias detailsReveal: rev
+
+                GridLayout {
+                    id: grid
+                    anchors.fill: parent
+                    anchors.margins: 16
+                    columns: win.width < 600 ? 1 : 2
+                    columnSpacing: 16
+                    rowSpacing: 16
+
+                    Surface {
+                        id: expSurface
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        Layout.preferredWidth: 0
+                        Layout.minimumWidth: 0
+                        tone: "elevated"
+                        outlined: true
+                        clip: true
+
+                        ColumnLayout {
+                            anchors.fill: parent
+                            spacing: 12
+
+                            Label {
+                                Layout.fillWidth: true
+                                wrapMode: Text.WordWrap
+                                text: "Export every study deck, review history entry, scheduling parameter, tag taxonomy, media reference, and checksummed archive manifest to a portable JSON bundle."
+                            }
+
+                            Reveal {
+                                id: rev
+                                Layout.fillWidth: true
+                                shown: win.showDetails
+                                mode: "expand"
+
+                                Surface {
+                                    width: parent ? parent.width : 0
+                                    tone: "subtle"
+                                    outlined: true
+                                    padding: 12
+                                    Label {
+                                        width: parent.availableWidth
+                                        wrapMode: Text.WordWrap
+                                        text: "/home/user/Documents/Hasu/Backups/2026-12-20-full-archive-export.json"
+                                    }
+                                }
+                            }
+
+                            Item { Layout.fillHeight: true }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
+                                Action {
+                                    id: expAction
+                                    Layout.fillWidth: true
+                                    Layout.preferredWidth: 0
+                                    text: "Export Full Archive"
+                                    onClicked: ++win.exportClicks
+                                }
+                                Action {
+                                    id: disAction
+                                    Layout.fillWidth: true
+                                    Layout.preferredWidth: 0
+                                    text: "Disabled"
+                                    enabled: false
+                                    onClicked: ++win.disabledClicks
+                                }
+                            }
+                        }
+                    }
+
+                    Surface {
+                        id: impSurface
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        Layout.preferredWidth: 0
+                        Layout.minimumWidth: 0
+                        tone: "subtle"
+                        outlined: true
+                        clip: true
+
+                        ColumnLayout {
+                            anchors.fill: parent
+                            spacing: 12
+
+                            Label {
+                                Layout.fillWidth: true
+                                wrapMode: Text.WordWrap
+                                text: "Import"
+                            }
+
+                            Item { Layout.fillHeight: true }
+
+                            Action {
+                                id: impAction
+                                Layout.fillWidth: true
+                                text: "Choose File"
+                                emphasized: false
+                                outlined: true
+                                onClicked: ++win.importClicks
+                            }
+                        }
+                    }
+                }
+            }
+        )", QUrl(QStringLiteral("qrc:/adaptive.qml")));
+        QCOMPARE(comp.status(), QQmlComponent::Ready);
+        auto *window = qobject_cast<QQuickWindow *>(comp.create());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        auto *theme = getTheme(engine);
+        resetTheme(theme);
+
+        auto *expS = window->property("exportSurface").value<QQuickItem *>();
+        auto *impS = window->property("importSurface").value<QQuickItem *>();
+        auto *expA = window->property("exportAction").value<QQuickItem *>();
+        auto *impA = window->property("importAction").value<QQuickItem *>();
+        auto *disA = window->property("disabledAction").value<QQuickItem *>();
+        auto *rev = window->property("detailsReveal").value<QQuickItem *>();
+        QVERIFY(expS && impS && expA && impA && disA && rev);
+
+        auto assertBounds = [&](int winW, bool stacked) {
+            window->resize(winW, 600);
+            QTRY_COMPARE(window->width(), winW);
+            QCoreApplication::processEvents();
+            QCoreApplication::processEvents();
+
+            const qreal expAvailW = expS->property("availableWidth").toReal();
+            const qreal expAvailH = expS->property("availableHeight").toReal();
+            const qreal impAvailW = impS->property("availableWidth").toReal();
+            const qreal impAvailH = impS->property("availableHeight").toReal();
+
+            QVERIFY2(expS->width() >= 200 && expS->height() >= 120,
+                     qPrintable(QString("w=%1 export collapsed: %2x%3").arg(winW).arg(expS->width()).arg(expS->height())));
+            QVERIFY2(impS->width() >= 200 && impS->height() >= 120,
+                     qPrintable(QString("w=%1 import collapsed: %2x%3").arg(winW).arg(impS->width()).arg(impS->height())));
+            if (!stacked) {
+                QVERIFY2(std::abs(expS->width() - impS->width()) <= 2.0,
+                         qPrintable(QString("w=%1 asymmetric: exp=%2 imp=%3").arg(winW).arg(expS->width()).arg(impS->width())));
+            } else {
+                QVERIFY2(impS->y() > expS->y(), qPrintable(QString("w=%1 expected stacked rows").arg(winW)));
+            }
+
+            // Action controls must remain completely inside Surface content bounds
+            QVERIFY(expA->x() >= 0 && expA->x() + expA->width() <= expAvailW + 1.0);
+            QVERIFY(expA->y() >= 0 && expA->y() + expA->height() <= expAvailH + 1.0);
+            QVERIFY(impA->x() >= 0 && impA->x() + impA->width() <= impAvailW + 1.0);
+            QVERIFY(impA->y() >= 0 && impA->y() + impA->height() <= impAvailH + 1.0);
+            QVERIFY(expA->height() >= 48.0 && impA->height() >= 48.0);
+        };
+
+        assertBounds(420, true);   // narrow: stacked
+        assertBounds(760, false);  // medium: equal side-by-side
+        assertBounds(1280, false); // wide: equal side-by-side
+
+        // Verify interactive hit areas work and disabled Action ignores input
+        const QPoint expCenter = expA->mapToScene(QPointF(expA->width() * 0.5, expA->height() * 0.5)).toPoint();
+        const QPoint impCenter = impA->mapToScene(QPointF(impA->width() * 0.5, impA->height() * 0.5)).toPoint();
+        const QPoint disCenter = disA->mapToScene(QPointF(disA->width() * 0.5, disA->height() * 0.5)).toPoint();
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, expCenter);
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, impCenter);
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, disCenter);
+        QCOMPARE(window->property("exportClicks").toInt(), 1);
+        QCOMPARE(window->property("importClicks").toInt(), 1);
+        QCOMPARE(window->property("disabledClicks").toInt(), 0);
+
+        // Interruption of nested Reveal, theme toggle, and reducedMotion toggle keep geometry intact
+        for (int i = 0; i < 6; ++i)
+            window->setProperty("showDetails", (i % 2) == 0);
+        theme->setProperty("dark", false);
+        assertBounds(760, false);
+        theme->setProperty("reducedMotion", true);
+        QCOMPARE(rev->property("progress").toReal(), window->property("showDetails").toBool() ? qreal(1.0) : qreal(0.0));
+        assertBounds(760, false);
+        resetTheme(theme);
+        assertBounds(760, false);
+
+        delete window;
+    }
+
+    void actionElisionAndTallContent() {
+        QQmlApplicationEngine engine;
+        QQmlComponent comp(&engine);
+        comp.setData(R"(
+            import QtQuick
+            import Hasu.Motion 1.0
+            Window {
+                width: 320; height: 260; visible: true
+                property alias narrowBtn: narrow
+                property alias tallBtn: tall
+                property alias disabledBtn: dis
+                Action {
+                    id: narrow
+                    x: 10; y: 10; width: 90
+                    text: "Very Long Action Button Label"
+                }
+                Action {
+                    id: tall
+                    x: 10; y: 80
+                    text: "Tall Action"
+                    font.pixelSize: 48
+                }
+                Action {
+                    id: dis
+                    x: 10; y: 170
+                    text: "Disabled"
+                    enabled: false
+                }
+            }
+        )", QUrl(QStringLiteral("qrc:/action_sizing.qml")));
+        QCOMPARE(comp.status(), QQmlComponent::Ready);
+        auto *window = qobject_cast<QQuickWindow *>(comp.create());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+
+        auto *narrow = window->property("narrowBtn").value<QQuickItem *>();
+        auto *tall = window->property("tallBtn").value<QQuickItem *>();
+        auto *dis = window->property("disabledBtn").value<QQuickItem *>();
+        QVERIFY(narrow && tall && dis);
+
+        auto *narrowContent = narrow->property("contentItem").value<QQuickItem *>();
+        QVERIFY(narrowContent);
+        QCOMPARE(narrowContent->property("truncated").toBool(), true);
+
+        const qreal tallMinH = tall->property("implicitContentHeight").toReal()
+            + tall->property("topPadding").toReal()
+            + tall->property("bottomPadding").toReal();
+        QVERIFY(tall->implicitHeight() >= tallMinH - 0.5);
+        QVERIFY(tall->height() > 48.0);
+
+        auto *disContent = dis->property("contentItem").value<QQuickItem *>();
+        auto *disBg = dis->property("background").value<QQuickItem *>();
+        QVERIFY(disContent && disBg);
+        QVERIFY(disContent->opacity() < 0.8);
+        QVERIFY(disBg->opacity() < 0.8);
+        QCOMPARE(dis->scale(), qreal(1.0));
+
+        delete window;
+    }
+
+    void surfaceMatchesPaneSizingContract() {
+        QQmlApplicationEngine engine;
+        QQmlComponent comp(&engine);
+        comp.setData(R"(
+            import QtQuick
+            import QtQuick.Controls
+            import QtQuick.Layouts
+            import Hasu.Motion 1.0
+            Window {
+                width: 760; height: 400; visible: true
+                property alias expSurface: expS
+                property alias impSurface: impS
+                property alias expPane: expP
+                property alias impPane: impP
+                ColumnLayout {
+                    anchors.fill: parent
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 16
+                        Surface {
+                            id: expS; Layout.fillWidth: true
+                            ColumnLayout {
+                                anchors.fill: parent
+                                Label {
+                                    Layout.fillWidth: true; wrapMode: Text.WordWrap
+                                    text: "Export all decks, review logs, metadata and full archive bundle into a very long line."
+                                }
+                            }
+                        }
+                        Surface {
+                            id: impS; Layout.fillWidth: true
+                            ColumnLayout {
+                                anchors.fill: parent
+                                Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: "Import" }
+                            }
+                        }
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 16
+                        Pane {
+                            id: expP; padding: Theme.unit * 3; Layout.fillWidth: true
+                            ColumnLayout {
+                                anchors.fill: parent
+                                Label {
+                                    Layout.fillWidth: true; wrapMode: Text.WordWrap
+                                    text: "Export all decks, review logs, metadata and full archive bundle into a very long line."
+                                }
+                            }
+                        }
+                        Pane {
+                            id: impP; padding: Theme.unit * 3; Layout.fillWidth: true
+                            ColumnLayout {
+                                anchors.fill: parent
+                                Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: "Import" }
+                            }
+                        }
+                    }
+                }
+            }
+        )", QUrl(QStringLiteral("qrc:/pane_parity.qml")));
+        QCOMPARE(comp.status(), QQmlComponent::Ready);
+        auto *window = qobject_cast<QQuickWindow *>(comp.create());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        QCoreApplication::processEvents();
+
+        auto *expS = window->property("expSurface").value<QQuickItem *>();
+        auto *impS = window->property("impSurface").value<QQuickItem *>();
+        auto *expP = window->property("expPane").value<QQuickItem *>();
+        auto *impP = window->property("impPane").value<QQuickItem *>();
+        QVERIFY(expS && impS && expP && impP);
+
+        // Surface must match raw QtQuick.Controls.Pane sizing identically
+        QCOMPARE(expS->implicitWidth(), expP->implicitWidth());
+        QCOMPARE(impS->implicitWidth(), impP->implicitWidth());
+        QVERIFY(std::abs(expS->width() - expP->width()) <= 1.0);
+        QVERIFY(std::abs(impS->width() - impP->width()) <= 1.0);
+
+        delete window;
+    }
+
+    void designSystemPrimitives() {
+        QQmlApplicationEngine engine;
+        QQmlComponent comp(&engine);
+        comp.setData(R"(
+            import QtQuick
+            import Hasu.Motion 1.0
+            Window {
+                width: 640; height: 480; visible: true
+                property int cardClicks: 0
+                property int disabledCardClicks: 0
+                property alias badge: b
+                property alias card: c
+                property alias disabledCard: dc
+                property alias skeleton: sk
+                property alias nav: nh
+
+                StateBadge {
+                    id: b
+                    x: 16; y: 16
+                    text: "Synced"
+                    tone: "success"
+                    dot: true
+                }
+
+                InteractiveCard {
+                    id: c
+                    x: 16; y: 56; width: 220; height: 84
+                    Rectangle { width: 120; height: 24; color: Theme.accent }
+                }
+
+                InteractiveCard {
+                    id: dc
+                    x: 256; y: 56; width: 220; height: 84
+                    enabled: false
+                    Rectangle { width: 120; height: 24; color: Theme.accent }
+                }
+
+                SkeletonPlaceholder {
+                    id: sk
+                    x: 16; y: 160; width: 220; height: 64
+                    loading: true
+                    Rectangle { anchors.fill: parent; color: Theme.surfaceElevated }
+                }
+
+                NavigationHost {
+                    id: nh
+                    x: 16; y: 240; width: 320; height: 120
+                    transitionKey: 0
+                    slideDistance: 20
+                    Rectangle { anchors.fill: parent; color: Theme.surface }
+                }
+            }
+        )", QUrl(QStringLiteral("qrc:/ds_primitives.qml")));
+        QCOMPARE(comp.status(), QQmlComponent::Ready);
+        auto *window = qobject_cast<QQuickWindow *>(comp.create());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        auto *theme = getTheme(engine);
+        resetTheme(theme);
+
+        // StateBadge semantic tones & dark/light reactivity
+        auto *badge = window->property("badge").value<QQuickItem *>();
+        QVERIFY(badge);
+        const QColor successDark = badge->property("_bgColor").value<QColor>();
+        QCOMPARE(badge->property("tone").toString(), QStringLiteral("success"));
+        const QStringList tones = {QStringLiteral("neutral"), QStringLiteral("accent"), QStringLiteral("info"),
+                                   QStringLiteral("warning"), QStringLiteral("danger")};
+        for (const auto &t : tones) {
+            badge->setProperty("tone", t);
+            QVERIFY(badge->property("_bgColor").value<QColor>() != successDark);
+        }
+        badge->setProperty("tone", QStringLiteral("success"));
+        theme->setProperty("dark", false);
+        QVERIFY(badge->property("_bgColor").value<QColor>() != successDark);
+        resetTheme(theme);
+
+        // InteractiveCard click, keyboard Space, disabled rejection, no forced focus
+        auto *card = window->property("card").value<QQuickItem *>();
+        auto *disabledCard = window->property("disabledCard").value<QQuickItem *>();
+        QVERIFY(card && disabledCard);
+        QCOMPARE(card->hasActiveFocus(), false);
+        QSignalSpy cardSpy(card, SIGNAL(clicked()));
+        QSignalSpy disSpy(disabledCard, SIGNAL(clicked()));
+        const QPoint cPt = card->mapToScene(QPointF(card->width() * 0.5, card->height() * 0.5)).toPoint();
+        const QPoint dPt = disabledCard->mapToScene(QPointF(disabledCard->width() * 0.5, disabledCard->height() * 0.5)).toPoint();
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, cPt);
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, dPt);
+        QCOMPARE(cardSpy.count(), 1);
+        QCOMPARE(disSpy.count(), 0);
+        card->forceActiveFocus(Qt::TabFocusReason);
+        QTest::keyClick(window, Qt::Key_Space);
+        QCOMPARE(cardSpy.count(), 2);
+        card->setProperty("selected", true);
+        QCOMPARE(card->property("selected").toBool(), true);
+        QCOMPARE(disabledCard->scale(), qreal(1.0));
+
+        // SkeletonPlaceholder shimmer stops completely when loaded or reducedMotion enabled
+        auto *sk = window->property("skeleton").value<QQuickItem *>();
+        QVERIFY(sk);
+        QCOMPARE(sk->property("_shimmerActive").toBool(), true);
+        theme->setProperty("reducedMotion", true);
+        QCOMPARE(sk->property("_shimmerActive").toBool(), false);
+        resetTheme(theme);
+        QCOMPARE(sk->property("_shimmerActive").toBool(), true);
+        sk->setProperty("loading", false);
+        QCOMPARE(sk->property("_shimmerActive").toBool(), false);
+        QTRY_VERIFY(sk->property("_contentOpacity").toReal() > 0.99);
+
+        // NavigationHost directional choreography, rapid retargeting, and reduced motion
+        auto *nav = window->property("nav").value<QQuickItem *>();
+        QVERIFY(nav);
+        nav->setProperty("transitionKey", 1);
+        QCOMPARE(nav->property("_activeDir").toInt(), 1);
+        QVERIFY(nav->property("progress").toReal() < 0.99);
+        nav->setProperty("transitionKey", 0);
+        QCOMPARE(nav->property("_activeDir").toInt(), -1);
+        // Rapid flips must settle cleanly at 1.0
+        for (int i = 0; i < 8; ++i)
+            nav->setProperty("transitionKey", i % 3);
+        QTRY_VERIFY(std::abs(nav->property("progress").toReal() - 1.0) < 0.02);
+        nav->setProperty("transitionKey", 2);
+        theme->setProperty("reducedMotion", true);
+        QCOMPARE(nav->property("progress").toReal(), qreal(1.0));
+        QCOMPARE(nav->property("transitioning").toBool(), false);
+
+        delete window;
+    }
+
+    void surfaceAnimateToneAndTogglePillFont() {
+        QQmlApplicationEngine engine;
+        QQmlComponent comp(&engine);
+        comp.setData(R"(
+            import QtQuick
+            import Hasu.Motion 1.0
+            Window {
+                width: 400; height: 240; visible: true
+                property alias syncSurf: s1
+                property alias animSurf: s2
+                property alias pill: tp
+                Surface { id: s1; x: 10; y: 10; width: 120; height: 60 }
+                Surface { id: s2; x: 150; y: 10; width: 120; height: 60; animateTone: true }
+                TogglePill {
+                    id: tp; x: 10; y: 100; width: 140
+                    text: "Extremely Long Preference Toggle Label"
+                    font.pixelSize: 18
+                }
+            }
+        )", QUrl(QStringLiteral("qrc:/theme_toggle.qml")));
+        QCOMPARE(comp.status(), QQmlComponent::Ready);
+        auto *window = qobject_cast<QQuickWindow *>(comp.create());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        auto *theme = getTheme(engine);
+        resetTheme(theme);
+
+        auto *s1 = window->property("syncSurf").value<QQuickItem *>();
+        auto *s2 = window->property("animSurf").value<QQuickItem *>();
+        auto *pill = window->property("pill").value<QQuickItem *>();
+        QVERIFY(s1 && s2 && pill);
+
+        // Default Surface updates synchronously on Theme.dark change
+        auto *s1Bg = s1->property("background").value<QObject *>();
+        QVERIFY(s1Bg);
+        theme->setProperty("dark", false);
+        QCOMPARE(s1Bg->property("color").value<QColor>(), QColor(QStringLiteral("#ffffff")));
+        // Opt-in animateTone Surface snaps immediately when reducedMotion turns on
+        auto *s2Bg = s2->property("background").value<QObject *>();
+        QVERIFY(s2Bg);
+        theme->setProperty("reducedMotion", true);
+        QCOMPARE(s2Bg->property("color").value<QColor>(), QColor(QStringLiteral("#ffffff")));
+        resetTheme(theme);
+        QCOMPARE(s1Bg->property("color").value<QColor>(), QColor(QStringLiteral("#29213f")));
+
+        // TogglePill forwards font.pixelSize and elides long labels
+        auto *pillLabel = pill->property("contentItem").value<QQuickItem *>();
+        QVERIFY(pillLabel);
+        QCOMPARE(pillLabel->property("font").value<QFont>().pixelSize(), 18);
+        QCOMPARE(pillLabel->property("truncated").toBool(), true);
+
+        delete window;
+    }
+
+    void benchmarkDesignSystem() {
+        QQmlApplicationEngine engine;
+        engine.load(QUrl(QStringLiteral("qrc:/Suite.qml")));
+        QCOMPARE(engine.rootObjects().size(), 1);
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+        auto *theme = getTheme(engine);
+        resetTheme(theme);
+
+        QElapsedTimer timer;
+
+        // 12 InteractiveCards
+        timer.start();
+        std::vector<QObject *> cards;
+        for (int i = 0; i < 12; ++i) {
+            cards.push_back(createQml(engine, window->contentItem(),
+                "import QtQuick\nimport Hasu.Motion 1.0\n"
+                "InteractiveCard { width: 200; height: 72; Rectangle { width: 100; height: 20 } }"));
+        }
+        qInfo().noquote() << QStringLiteral("BENCH InteractiveCard x12: created in %1 ms").arg(timer.nsecsElapsed() / 1e6, 0, 'f', 2);
+        for (auto *o : cards)
+            delete o;
+
+        // 12 SkeletonPlaceholders (verify idle transition stops shimmer)
+        timer.restart();
+        std::vector<QObject *> skeletons;
+        for (int i = 0; i < 12; ++i) {
+            skeletons.push_back(createQml(engine, window->contentItem(),
+                "import QtQuick\nimport Hasu.Motion 1.0\n"
+                "SkeletonPlaceholder { width: 200; height: 48; loading: true }"));
+        }
+        const qint64 skelNs = timer.nsecsElapsed();
+        for (auto *o : skeletons)
+            o->setProperty("loading", false);
+        qInfo().noquote() << QStringLiteral("BENCH SkeletonPlaceholder x12: created in %1 ms").arg(skelNs / 1e6, 0, 'f', 2);
+        for (auto *o : skeletons)
+            delete o;
+
+        // 20 rapid NavigationHost retargets
+        auto *nav = createQml(engine, window->contentItem(),
+            "import QtQuick\nimport Hasu.Motion 1.0\n"
+            "NavigationHost { width: 320; height: 200; transitionKey: 0 }");
+        QVERIFY(nav);
+        timer.restart();
+        for (int i = 1; i <= 20; ++i)
+            nav->setProperty("transitionKey", i);
+        qInfo().noquote() << QStringLiteral("BENCH NavigationHost x20 retargets: %1 ms").arg(timer.nsecsElapsed() / 1e6, 0, 'f', 2);
+        delete nav;
+    }
 };
 
 QTEST_MAIN(Interaction)

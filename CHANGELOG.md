@@ -20,6 +20,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Fixed
 
+- **Exact SDF rounded-corner masking in shaders**: Added branchless `sdRoundedBox` corner masking (`uSize`, `uRadius`) to `assets/aurora.frag` and `assets/sheen.frag` (with transparent backing `Rectangle` in `LiquidBackdrop` when shader is active) so rounded corners render anti-aliased on OpenGL 4.6, Vulkan, Metal, and D3D11 with zero extra render passes.
+- **`TogglePill` font forwarding & elision**: Forwarded `font: control.font` (defaulting to `Theme.bodySize`) and added `elide: Text.ElideRight` to `TogglePill`'s label.
+- **`Action` text elision, font forwarding, height floor, and disabled contrast**: Forwarded `font: control.font` to `Action`'s `contentItem: Label` (moving default `font.bold: true` to `Action` so consumer `font.pixelSize`/accessibility scaling works); added `elide: Text.ElideRight` so constrained buttons elide instead of overflowing their pill; changed `implicitHeight` to `Math.max(48, implicitContentHeight + topPadding + bottomPadding)` to avoid vertical clipping with large fonts or wrapped labels; dimmed disabled `contentItem` opacity (`0.55`) alongside `background` (`0.5`).
+- **`ShimmerEffect` finite width guard**: Guarded `uWidth` passed to `sheen.frag.qsb` with `isFinite(root.bandWidth) ? Math.max(0.02, root.bandWidth) : 0.22` to avoid undefined GLSL `smoothstep` behavior.
+- **Gallery equal-share layouts**: Added `Layout.preferredWidth: 0; Layout.minimumWidth: 0` on side-by-side `Surface` siblings across `FeedbackPage`, `TypographyPage`, `ShadersPage`, and `GesturesPage`.
 - **Binding loss on `Theme.reducedMotion` toggle**: Fixed a critical defect in `Reveal`, `FocusRing`, `ContainerTransform`, and `ExpressiveText` where toggling `Theme.reducedMotion` from `false -> true -> false` permanently overwrote declarative QML bindings (`progress`, `_progress`, `_animatedValue`, `_simpleProgress`, `_tracking`). Now restores bindings cleanly via `Qt.binding(...)` while disabling the `Behavior` synchronously during snap.
 - **`Action` reduced-motion ordering**: Synchronized `Behavior.enabled` updates across all animated properties (`scale`, `radius`, magnetic `offset`, glow `scale`, state-layer `opacity`, label `color`) before completing running animations so `scale` always resolves immediately to `1.0` under reduced motion.
 - **`SpringDynamics` numerical stability & frame-rate independence**: Replaced the fixed-step semi-implicit Euler loop with an exact closed-form analytical damped harmonic oscillator covering underdamped, critically damped, and overdamped regimes. Guarantees identical trajectories across 30/60/120/240 Hz and irregular frame jitter, unconditional stability for extreme stiffness/mass, O(1) step cost, and finite-value guards on `impulse`, `retarget`, `snap`, and `target`.
@@ -60,6 +65,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 
+- **Design-system primitives (additive, zero breaking changes)**:
+  - `InteractiveCard` — composable clickable/selectable card wrapping `Surface`, `InkHalo`, and `FocusRing` with keyboard Space/Enter support and zero idle animations.
+  - `StateBadge` — semantic status pill (`neutral`, `accent`, `info`, `success`, `warning`, `danger`) with high-contrast dark/light soft tonal tokens (`successSoft`, `warningSoft`, `dangerSoft`, `info`, `infoSoft`).
+  - `SkeletonPlaceholder` — loading-state primitive wrapping `ShimmerEffect` that crossfades into real content and halts GPU/CPU shimmer completely when loaded or under reduced motion.
+  - `NavigationHost` — interruptible directional navigation choreography container driven by `SpringDynamics` with zero dual-Loader overhead.
+- **Semantic theme & motion tokens**: Added `durationFast`, `durationMedium`, `durationSlow`, `themeTransitionMs`, `focusStrokeWidth`, `focusOutset`, and badge palette tokens to `Theme`, plus opt-in `Surface.animateTone` (default `false` preserves synchronous `Theme.dark` updates).
+- **Complete-interface gallery demos**: Added `WorkspacePage.qml` and `NavigationDemoPage.qml` (11 total pages); wrapped gallery page switching in `NavigationHost` and stopped always-on sidebar pulse/breathing animations.
+- **Design-system regression tests & benchmarks**: Added `designSystemPrimitives`, `surfaceAnimateToneAndTogglePillFont`, and `benchmarkDesignSystem` (20 tests total in `tests/interaction.cpp`).
+- **`Layouts` gallery page (`gallery/pages/LayoutsPage.qml`)**: Adaptive Export/Import unequal-content `Surface` showcase with narrow-width column stacking, nested `Reveal` + `Surface`, disabled `Action`, and live width/click diagnostics.
+- **Layout & sizing regression tests**: Added `adaptiveUnequalSurfacesLayout`, `actionElisionAndTallContent`, and `surfaceMatchesPaneSizingContract` (17 tests total in `tests/interaction.cpp`).
 - `SharedElementScope.clearSnapshots()` helper (additive) for explicit cache clearing when leaving large views.
 - Expanded automated regression suite in `tests/interaction.cpp` (14 test functions) covering frame-rate independence across 30/60/120/240 Hz, mid-flight destruction, binding preservation across reduced-motion toggles, rapid flips, LRU snapshot capping, non-finite input safety, idle-off animation gating, multi-engine singleton isolation, and micro-benchmarks.
 

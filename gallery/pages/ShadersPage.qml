@@ -77,6 +77,8 @@ Control {
         // AuroraGlow card
         Surface {
             Layout.fillWidth: true
+            Layout.preferredWidth: 0
+            Layout.minimumWidth: 0
             Layout.preferredHeight: 190
             tone: "subtle"
             outlined: true
@@ -130,6 +132,8 @@ Control {
         // ShimmerEffect card
         Surface {
             Layout.fillWidth: true
+            Layout.preferredWidth: 0
+            Layout.minimumWidth: 0
             Layout.preferredHeight: 190
             tone: "subtle"
             outlined: true

@@ -8,7 +8,7 @@ All `0.1.0-alpha.1` and `0.2.0-alpha.1` APIs, property names, defaults, and them
 
 | Type | Contract & Usage |
 | --- | --- |
-| `Theme` | Singleton per QML engine (isolated across concurrent engines). Writable `dark` (`true`), `reducedMotion` (`false`), and `motionIntensity` (`1.0`, clamped `0.0..1.5`, non-finite defaults to `1.0`). Readonly colors: `canvas`, `surface`, `ink`, `accent`, `onAccent` (unchanged), plus `surfaceSubtle`, `surfaceElevated`, `surfaceHigh`, `inkMuted`, `accentSoft`, `accentSecondary`, `onAccentSecondary`, `outline`, `outlineStrong`, `scrim`, `success`, `warning`, `danger`. Layout `unit` (`8`), `corner` (`32`), spacing tokens (`spaceXs`..`spaceXl`), corner tokens (`cornerSmall`, `cornerMedium`, `cornerLarge`, `cornerPill`), typography sizes (`displaySize`..`captionSize`), `effectiveIntensity`, `motionEnabled`, and finite-guarded helpers `scaledSpring()`, `scaledDuration()`, `staggerDelay()`. |
+| `Theme` | Singleton per QML engine (isolated across concurrent engines). Writable `dark` (`true`), `reducedMotion` (`false`), and `motionIntensity` (`1.0`, clamped `0.0..1.5`, non-finite defaults to `1.0`). Readonly colors: `canvas`, `surface`, `ink`, `accent`, `onAccent` (unchanged), plus `surfaceSubtle`, `surfaceElevated`, `surfaceHigh`, `inkMuted`, `accentSoft`, `accentSecondary`, `onAccentSecondary`, `outline`, `outlineStrong`, `scrim`, `success`, `successSoft`, `warning`, `warningSoft`, `danger`, `dangerSoft`, `info`, `infoSoft`. Layout `unit` (`8`), `corner` (`32`), spacing tokens (`spaceXs`..`spaceXl`), corner tokens (`cornerSmall`, `cornerMedium`, `cornerLarge`, `cornerPill`), typography sizes (`displaySize`..`captionSize`), semantic timing/focus tokens (`durationFast`, `durationMedium`, `durationSlow`, `themeTransitionMs`, `focusStrokeWidth`, `focusOutset`), `effectiveIntensity`, `motionEnabled`, and finite-guarded helpers `scaledSpring()`, `scaledDuration()`, `staggerDelay()`. |
 | `Spring` | `SpringAnimation` with default `preset: "expressive"` (`spring: 4.2`, `damping: 0.34`, `epsilon: 0.01`). Presets: `"expressive"`, `"snappy"`, `"bouncy"`, `"gentle"`, `"crisp"`. Adapts to `Theme.motionIntensity` (guards non-finite `intensityScale`) and resolves immediately (`spring: 0`, `damping: 1`) when `!Theme.motionEnabled`. Use within a `Behavior` disabled when `!Theme.motionEnabled`. |
 | `SpringDynamics` | Velocity-aware exact analytical damped harmonic oscillator driven by `FrameAnimation` (underdamped, critically damped, and overdamped closed-form solutions; frame-rate independent and unconditionally stable). Properties: `target`, `value`, `velocity`, `preset`, `stiffness`, `dampingRatio`, `mass`, `epsilon`, `enabled`, `running`. Methods: `impulse(deltaVelocity)`, `snap(newValue)`, `retarget(newTarget, newVelocity)` (all ignore non-finite inputs). Signal: `settled()` (emitted only when settling from active motion or value change). Snaps immediately under `!enabled`. |
 
@@ -16,11 +16,15 @@ All `0.1.0-alpha.1` and `0.2.0-alpha.1` APIs, property names, defaults, and them
 
 | Type | Contract & Usage |
 | --- | --- |
-| `Surface` | Qt Quick Controls `Pane` with `padding: Theme.unit * 3`, `cornerRadius: Theme.corner`, `tone` (`"default"`, `"subtle"`, `"elevated"`, `"high"`, `"accent"`), `elevation` (`0..3`), `outlined` (`false`). Color updates synchronously on `Theme.dark` changes. |
-| `Action` | Qt Quick Controls `Button` with `emphasized: true`, `outlined: false`, `glow: false`, `magnetic: false`, `springPreset: "expressive"`. Preserves `implicitHeight: 48`, `radius` (`down ? 16 : 24`), `scale` (`0.96` pressed, `1.02` hovered when enabled, `1` resting/disabled), `visualFocus` border (`3`), accessibility, and immediate resolution of all running animations under `Theme.reducedMotion`. Resets magnetic offset when disabled or unhovered. |
+| `Surface` | Qt Quick Controls `Pane` with `padding: Theme.unit * 3`, `cornerRadius: Theme.corner`, `tone` (`"default"`, `"subtle"`, `"elevated"`, `"high"`, `"accent"`), `elevation` (`0..3`), `outlined` (`false`), and opt-in `animateTone` (`false`). Color updates synchronously on `Theme.dark` changes by default; set `animateTone: true` for smooth theme/tone crossfades. Sizing, `implicitWidth`/`implicitHeight`, `availableWidth`/`availableHeight`, and `clip` (`false`) match raw `Pane` verbatim — see **Layout Sizing Contract** below. |
+| `InteractiveCard` | Composable clickable card (`AbstractButton` wrapping `Surface`, `InkHalo`, and `FocusRing`). Properties: `tone` (`"elevated"`), `selected` (`false`), `outlined` (`true`), `ripple` (`true`), `cornerRadius` (`Theme.cornerMedium`), `pressScale` (`0.985`), `hoverScale` (`1.008`), `springPreset` (`"snappy"`), `animateTone` (`false`). Supports mouse/touch click, keyboard Space/Enter (`activeFocusOnTab: true`, never forces `focus`), disabled state, and zero continuous idle animations. |
+| `StateBadge` | Semantic status pill (`text`, `tone`: `"neutral"`, `"accent"`, `"info"`, `"success"`, `"warning"`, `"danger"`, `outlined`, `compact`, `dot`). Uses high-contrast dark/light tonal pairings, `Accessible.StaticText`, smooth short color transitions, and zero continuous idle animation. |
+| `SkeletonPlaceholder` | Loading-state placeholder (`loading`: `true`, `variant`: `"block"`, `"text"`, `"circle"`, `tone`: `"subtle"`, `"high"`, `cornerRadius`, `shimmerColor`, `shimmerIntensity`, `cycleDuration`). Wraps `ShimmerEffect` and stops it completely when `!loading`, `!visible`, or `!Theme.motionEnabled`. Crossfades smoothly into default `contentData` when `loading` becomes `false`. |
+| `NavigationHost` | Interruptible view-switch choreography container (`transitionKey`, `direction`: `1` forward / `-1` backward / `0` crossfade, `slideDistance`: `18`, `springPreset`: `"snappy"`, `animateOnMount`: `false`). Uses `SpringDynamics` with zero dual-Loader duplication; snaps immediately under `!Theme.motionEnabled`. |
+| `Action` | Qt Quick Controls `Button` with `emphasized: true`, `outlined: false`, `glow: false`, `magnetic: false`, `springPreset: "expressive"`. Defaults to `font.bold: true` and forwards `font` to `contentItem`. Preserves `implicitHeight: Math.max(48, implicitContentHeight + topPadding + bottomPadding)`, `radius` (`down ? 16 : 24`), `scale` (`0.96` pressed, `1.02` hovered when enabled, `1` resting/disabled), `elide: Text.ElideRight` on `contentItem`, disabled `contentItem` opacity (`0.55`), `visualFocus` border (`3`), accessibility, and immediate resolution of all running animations under `Theme.reducedMotion`. Resets magnetic offset when disabled or unhovered. |
 | `FocusRing` | Expressive dual-halo focus indicator for `target` (defaults to `parent`), driven by `active` (defaults to `visualFocus` when present, otherwise `activeFocus`), `radius`, `color`, `haloColor`, `strokeWidth`, `outset`. Preserves declarative bindings across `reducedMotion` toggles. |
 | `InkHalo` | Clipped radial pointer-origin ripple overlay (`color`, `maxOpacity`, `cornerRadius`). Call `burst(x, y)` on press (guards non-finite coordinates) and `release()` on release. Cancels running animations when hidden or `!Theme.motionEnabled`. Pure QML (works identically on hardware and software backends). |
-| `TogglePill` | Qt Quick Controls `Switch` with squash-and-stretch spring thumb, `FocusRing`, and `Accessible.CheckBox` semantics. Completes running thumb/track animations immediately under `Theme.reducedMotion`. |
+| `TogglePill` | Qt Quick Controls `Switch` with squash-and-stretch spring thumb, `FocusRing`, `font` forwarding (defaults to `Theme.bodySize`), `elide: Text.ElideRight` on label, and `Accessible.CheckBox` semantics. Completes running thumb/track animations immediately under `Theme.reducedMotion`. |
 | `MagneticArea` | Hover/pointer-tracking wrapper (`maxOffset`, `hoverScale`, `pressScale`, `pressable`, `springPreset`) that subtly pulls content toward the cursor and springs back on exit. Resets hover/press state cleanly when disabled or `!Theme.motionEnabled`. |
 | `BrandMark` | Encapsulates the private `mark.svg` resource with `size` and optional `breathing` motion (wrapped phase modulo `4π`, paused when hidden or zero-opacity). |
 
@@ -122,6 +126,54 @@ Repeater {
 
 Call `scope.clearSnapshots()` if you tear down a large scrollable list with many transient hero IDs (the scope also enforces a 64-entry LRU automatically).
 
+### Layout Sizing Contract (`Surface` & `QtQuick.Layouts`)
+
+`Surface` intentionally inherits `QtQuick.Controls.Pane` sizing verbatim (no custom `implicitWidth`/`implicitHeight` override). In a `RowLayout` or `GridLayout`, Qt distributes extra or deficit width proportionally to each item's `Layout.preferredWidth`, which defaults to `implicitWidth`. A child `Label` (even with `wrapMode: Text.WordWrap`) still reports its full unwrapped single-line width as `implicitWidth`, causing a long sibling ("Export") to expand and collapse a shorter sibling ("Import") identically to raw `Pane`.
+
+For equal-width or adaptive side-by-side `Surface` siblings:
+
+```qml
+GridLayout {
+    Layout.fillWidth: true
+    columns: width < 680 ? 1 : 2
+    columnSpacing: Theme.spaceMd
+    rowSpacing: Theme.spaceMd
+
+    Surface {
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        Layout.preferredWidth: 0
+        Layout.minimumWidth: 0
+        clip: true
+        ColumnLayout {
+            anchors.fill: parent
+            Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: "..." }
+            Action { Layout.fillWidth: true; text: "Export" }
+        }
+    }
+    Surface {
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        Layout.preferredWidth: 0
+        Layout.minimumWidth: 0
+        clip: true
+        ColumnLayout {
+            anchors.fill: parent
+            Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: "Import" }
+            Action { Layout.fillWidth: true; text: "Choose File" }
+        }
+    }
+}
+```
+
+### Recommended Design-System Usage Patterns for Desktop
+
+- **Restraint by default**: Use event-driven motion (hover, press, focus, selection, navigation, loading→loaded). Avoid always-on continuous `pulse`, `breathing`, or `speed > 0` `LiquidBackdrop` animations in persistent chrome such as sidebars or toolbars.
+- **Loading states**: Wrap asynchronous panels/lists in `SkeletonPlaceholder { loading: isBusy }`. It automatically halts `ShimmerEffect` once loaded or under reduced motion.
+- **Navigation choreography**: Pair a spring-sliding segmented tab indicator or sidebar with `NavigationHost { transitionKey: activePage }` for crisp, interruptible directional transitions without keeping inactive screens loaded or blocking input.
+- **Interactive items & status**: Prefer `InteractiveCard` for selectable/clickable list cards (built-in `InkHalo`, `FocusRing`, keyboard activation, and disabled dimming) and `StateBadge` for semantic status tags.
+- **Theme transitions**: Keep `Surface.animateTone: false` (default) where instant switching is expected; opt into `animateTone: true` on primary container surfaces for gentle `Theme.themeTransitionMs` (`200 ms`) crossfades.
+
 ### Binding Safety for Custom Consumers
 
 When toggling `Theme.reducedMotion` dynamically, never overwrite a `Behavior`-driven property with a bare literal (`prop = target`) unless you reassign a `Qt.binding(...)` or stop the animation inside a disabled `Behavior`.
@@ -132,5 +184,5 @@ When toggling `Theme.reducedMotion` dynamically, never overwrite a `Behavior`-dr
 - **Qt version**: Pinned to `Qt6 6.8.2 EXACT` with `Quick`, `QuickControls2`, and `ShaderTools` (matching CI and Desktop).
 - **Theme ownership**: Tokens update reactively (`Theme.dark` color updates are synchronous). Consumers own persistent user preferences and OS reduced-motion mapping.
 - **Private resources**: Resource URLs for shaders (`/hasu/motion/*.qsb`) and SVG (`/hasu/motion/mark.svg`) are private.
-- **Software-rendering caveat**: On `QT_QUICK_BACKEND=software`, `Rectangle { clip: true }` clips to an axis-aligned bounding box rather than rounded corners; software fallbacks for `LiquidBackdrop`, `ShimmerEffect`, and `InkHalo` inherit this Qt Quick behavior. GPU RHI shaders render smoothly inside clipped rects on hardware backends and should be visually checked on physical GPU hardware before final stable release.
-- **No breaking changes required for Desktop**: Existing `Hasu.Motion 1.0` integrations continue to build and run unchanged. Note that `GestureCard` and `ElasticSheet` no longer force `focus: true` on mount; they remain reachable via Tab (`activeFocusOnTab: true`) and programmatic `forceActiveFocus()`.
+- **Rounded clipping (SDF shaders & fallback caveat)**: `LiquidBackdrop` (`aurora.frag.qsb`) and `ShimmerEffect` (`sheen.frag.qsb`) now apply exact anti-aliased SDF rounded-rectangle masking inside the fragment shader using `uSize` and `uRadius` for crisp rounded corners on OpenGL 4.6 (GLSL 150), Vulkan (SPIR-V 100), D3D11 (HLSL 50), and Metal (MSL 12) with zero extra render passes. On `QT_QUICK_BACKEND=software`, `Rectangle { clip: true }` still clips to an axis-aligned bounding box for software fallback layers and `InkHalo`. Visual confirmation on physical GPU hardware remains required before final stable release.
+- **No breaking changes required for Desktop**: Existing `Hasu.Motion 1.0` integrations continue to build and run unchanged. Note that `GestureCard` and `ElasticSheet` no longer force `focus: true` on mount; they remain reachable via Tab (`activeFocusOnTab: true`) and programmatic `forceActiveFocus()`. Desktop's side-by-side Export/Import layout collapse should be fixed in Desktop by adding `Layout.preferredWidth: 0` / `Layout.minimumWidth: 0` (and adaptive column stacking at narrow widths) on adjacent `Surface` items.

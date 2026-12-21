@@ -1,6 +1,6 @@
 # Hasu Motion
 
-Hasu Motion is a reusable desktop QML motion toolkit (`Hasu.Motion 1.0`) with frame-rate-independent analytical physics springs, interruptible transitions, shared-element and fluid container transformations, kinetic typography, gesture-driven interactions, GLSL shader effects with software-rendering fallbacks, and adaptive reduced-motion support. See [public component contract](API.md), [architecture](ARCHITECTURE.md), and [changelog](CHANGELOG.md).
+Hasu Motion is a reusable desktop QML expressive design system (`Hasu.Motion 1.0`) with frame-rate-independent analytical physics springs, directional navigation choreography, shared-element and fluid container transformations, interactive cards, status badges, loading skeletons, kinetic typography, gesture-driven interactions, SDF-masked GLSL shader effects with software-rendering fallbacks, and adaptive reduced-motion support. See [public component contract](API.md), [architecture](ARCHITECTURE.md), and [changelog](CHANGELOG.md).
 
 ## Build & Test
 
