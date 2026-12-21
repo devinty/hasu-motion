@@ -17,6 +17,8 @@ ApplicationWindow {
 
     readonly property var pages: [
         { title: qsTr("Overview"), subtitle: qsTr("Tokens, surfaces & mark"), source: "qrc:/pages/OverviewPage.qml" },
+        { title: qsTr("Workspace"), subtitle: qsTr("Complete desktop console"), source: "qrc:/pages/WorkspacePage.qml" },
+        { title: qsTr("Navigation"), subtitle: qsTr("Tabs, theme & settings flow"), source: "qrc:/pages/NavigationDemoPage.qml" },
         { title: qsTr("Springs"), subtitle: qsTr("Presets & interruptibility"), source: "qrc:/pages/SpringsPage.qml" },
         { title: qsTr("Feedback"), subtitle: qsTr("Hover, press, focus & magnetic"), source: "qrc:/pages/FeedbackPage.qml" },
         { title: qsTr("Morph & Hero"), subtitle: qsTr("ContainerTransform & SharedElement"), source: "qrc:/pages/MorphPage.qml" },
@@ -65,13 +67,13 @@ ApplicationWindow {
                             anchors.centerIn: parent
                             width: 56
                             height: 56
-                            pulse: true
-                            intensity: 0.55
+                            pulse: false
+                            intensity: 0.42
                         }
                         BrandMark {
                             anchors.centerIn: parent
                             size: 28
-                            breathing: true
+                            breathing: false
                         }
                     }
 
@@ -85,7 +87,7 @@ ApplicationWindow {
                             font.bold: true
                         }
                         Label {
-                            text: qsTr("Phase 1 • Radical Expressive")
+                            text: qsTr("Design System • 1.0")
                             color: Theme.inkMuted
                             font.pixelSize: Theme.captionSize
                         }
@@ -294,10 +296,17 @@ ApplicationWindow {
                 contentWidth: availableWidth
                 clip: true
 
-                Loader {
-                    id: pageLoader
+                NavigationHost {
                     width: parent.width
-                    source: win.pages[win.currentPage].source
+                    implicitHeight: pageLoader.implicitHeight
+                    transitionKey: win.currentPage
+                    slideDistance: 16
+
+                    Loader {
+                        id: pageLoader
+                        width: parent.width
+                        source: win.pages[win.currentPage].source
+                    }
                 }
             }
         }
