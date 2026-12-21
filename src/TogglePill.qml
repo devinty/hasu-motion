@@ -9,6 +9,7 @@ Switch {
     implicitWidth: Math.max(track.width + (labelItem.text.length > 0 ? labelItem.implicitWidth + 12 : 0), 56)
     implicitHeight: Math.max(36, labelItem.implicitHeight + 8)
     spacing: 12
+    font.pixelSize: Theme.bodySize
 
     Accessible.role: Accessible.CheckBox
     Accessible.name: control.text
@@ -100,10 +101,11 @@ Switch {
     contentItem: Label {
         id: labelItem
         text: control.text
+        font: control.font
         color: Theme.ink
         opacity: control.enabled ? 1.0 : 0.5
         verticalAlignment: Text.AlignVCenter
+        elide: Text.ElideRight
         leftPadding: control.indicator.width + (text.length > 0 ? control.spacing : 0)
-        font.pixelSize: Theme.bodySize
     }
 }

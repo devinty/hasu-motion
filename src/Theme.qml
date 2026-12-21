@@ -56,6 +56,21 @@ QtObject {
     readonly property int labelSize: 13
     readonly property int captionSize: 12
 
+    // Semantic motion timing & focus tokens (additive)
+    readonly property int durationFast: 120
+    readonly property int durationMedium: 220
+    readonly property int durationSlow: 360
+    readonly property int themeTransitionMs: 200
+    readonly property int focusStrokeWidth: 2
+    readonly property int focusOutset: 3
+
+    // Semantic badge/status palette helpers (high-contrast dark/light pairings)
+    readonly property color successSoft: dark ? "#1f3b2c" : "#dff5e7"
+    readonly property color warningSoft: dark ? "#40321b" : "#faeccc"
+    readonly property color dangerSoft: dark ? "#45232b" : "#fce2e6"
+    readonly property color info: dark ? "#8ec5f0" : "#1f5e94"
+    readonly property color infoSoft: dark ? "#1f334a" : "#dfeefb"
+
     function springPresetParams(presetName) {
         switch (presetName) {
         case "snappy":

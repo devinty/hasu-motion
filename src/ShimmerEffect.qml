@@ -63,6 +63,8 @@ Item {
                 property real uWidth: isFinite(root.bandWidth) ? Math.max(0.02, root.bandWidth) : 0.22
                 property real uIntensity: Theme.motionEnabled ? root._clampedIntensity : root._clampedIntensity * 0.35
                 property color uColor: root.color
+                property size uSize: Qt.size(Math.max(1, root.width), Math.max(1, root.height))
+                property real uRadius: isFinite(root.cornerRadius) ? Math.max(0, root.cornerRadius) : 0
                 fragmentShader: "qrc:/hasu/motion/sheen.frag.qsb"
                 onStatusChanged: root._shaderError = (fx.status === ShaderEffect.Error)
                 Component.onCompleted: root._shaderError = (fx.status === ShaderEffect.Error)
