@@ -40,7 +40,7 @@ All `0.1.0-alpha.1` and `0.2.0-alpha.1` APIs, property names, defaults, and them
 | `ContainerTransform` | Fluid morphing container (`expanded`, `compactWidth`/`Height`/`Radius`/`Color`, `expandedWidth`/`Height`/`Radius`/`Color`, `expandAnchor`, `flowLayout`, `closeOnEscape`, `tapCompactToExpand`, `compactContent`, `expandedContent`, `open()`, `close()`, `toggle()`). Preserves declarative bindings across `reducedMotion` toggles. |
 | `SharedElementScope` | Coordinate container managing flying hero proxies for matching `SharedElement` endpoints (`springPreset`, `finishAllFlights()`, and additive `clearSnapshots()`). Caps retained geometry snapshots via a 64-entry LRU, drops `contentDelegate` references on source destruction, cleans up immediately if a target element is destroyed mid-flight or the scope is hidden/destroyed, tracks live target geometry via `FrameAnimation`, and keeps proxy `Loader`s input-disabled. |
 | `SharedElement` | Hero endpoint (`scope`, `heroId`, `active`, `radius`, `color`, `borderColor`, `borderWidth`, `label`, `labelColor`, `contentDelegate`). Interrupts and retargets mid-flight when `active` flips back before settle without corrupting snapshots on rapid same-turn flips. |
-| `ExpressiveText` | Animated typography (`text`, `role`: `"display"`, `"headline"`, `"title"`, `"body"`, `"label"`, `"caption"`, `mode`: `"words"`, `"chars"`, `"morph"`, `"simple"`, `revealed`, `emphasized`, `numeric`, `value`, `decimals`, `prefix`, `suffix`). Uses a single frame-synchronized wave driver (zero per-token `Timer`/`Connections`) for `"words"`/`"chars"` (UTF-16 surrogate-pair and combining-mark safe; recommended for short headings/labels rather than long prose — note `Flow` left-aligns tokens), an interruptible `SpringDynamics` driver for `"morph"`, and critically damped clamped numeric transitions (zero overshoot) with `decimals` clamped `0..20` and non-finite `value` guarded. Stops wave animation when hidden; collapses to single `Text` under `!Theme.motionEnabled`; preserves `Accessible.StaticText`. |
+| `ExpressiveText` | Animated typography (`text`, `role`: `"display"`, `"headline"`, `"title"`, `"body"`, `"label"`, `"caption"`, `mode`: `"words"`, `"chars"`, `"morph"`, `"simple"`, `revealed`, `emphasized`, `numeric`, `value`, `decimals`, `prefix`, `suffix`). Computes `implicitWidth` from unwrapped text metrics (never circularly from wrapped `Flow`), keeping single-line headings unwrapped on wide layouts. Uses a single frame-synchronized wave driver (zero per-token `Timer`/`Connections`) for `"words"`/`"chars"` with grapheme-cluster grouping (combining marks, variation selectors, keycaps, skin-tone modifiers, emoji ZWJ sequences, and regional flag pairs). Automatically falls back to native whole-text HarfBuzz/FriBidi shaping for RTL/bidirectional text (`"chars"` and `"words"`) and complex Indic/SE-Asian scripts (`"chars"`). Recommended for short headings/labels rather than long prose; note `Flow` left-aligns tokens. Uses interruptible `SpringDynamics` for `"morph"` and critically damped clamped numeric transitions (zero overshoot) with `decimals` clamped `0..20`. Stops wave animation when hidden; collapses to single `Text` under `!Theme.motionEnabled`; preserves `Accessible.StaticText`. |
 
 ## Shaders (with Software Fallbacks) & Gestures
 
@@ -107,19 +107,24 @@ Item {
 
 ### Coordinated Staggered List
 
-Pass `count` explicitly on `StaggerItem` so shrinking dynamic lists preserve tight reverse-exit timing:
+Pass `count` explicitly on `StaggerItem` so shrinking dynamic lists preserve tight reverse-exit timing. Because `StaggerItem` defines its own `property int index`, wrap `StaggerItem` in an `Item` delegate inside `Repeater` and bind `index: slot.index` (avoid declaring `required property int index` directly on `StaggerItem`, which shadows `StaggerItem.index` in Qt 6 QML and leaves every item stuck at index `0`):
 
 ```qml
 StaggerGroup { id: listGroup; shown: true; stepDelay: 40; reverseOnExit: true }
 Repeater {
     model: itemsModel.length
-    delegate: StaggerItem {
+    delegate: Item {
+        id: slot
         required property int index
-        group: listGroup
-        index: index
-        count: itemsModel.length
-        animateOnMount: true
-        // ...
+        width: 160; height: 96
+
+        StaggerItem {
+            anchors.fill: parent
+            group: listGroup
+            index: slot.index
+            count: itemsModel.length
+            animateOnMount: true
+        }
     }
 }
 ```

@@ -1856,6 +1856,341 @@ private slots:
                                  .arg(themeNs / 100e3, 0, 'f', 1);
         resetTheme(theme);
     }
+
+    void expressiveTextSingleLineHeadingGeometry() {
+        QQmlApplicationEngine engine;
+        QQmlComponent comp(&engine);
+        comp.setData(R"(
+            import QtQuick
+            import QtQuick.Layouts
+            import Hasu.Motion 1.0
+            Window {
+                width: 1600; height: 600; visible: true
+                property alias wordsNoFill: hWordsNoFill
+                property alias wordsFill: hWordsFill
+                property alias charsHeading: hChars
+                property alias narrowHeading: hNarrow
+                property alias refText: ref
+                Text {
+                    id: ref
+                    visible: false
+                    text: "Fluid Container Transforms & Shared Elements"
+                    font.pixelSize: Theme.headlineSize
+                    font.bold: true
+                }
+                ColumnLayout {
+                    x: 24; y: 24; width: 1550
+                    spacing: 12
+                    // Intentionally WITHOUT Layout.fillWidth: ExpressiveText must still report full unwrapped implicitWidth
+                    ExpressiveText {
+                        id: hWordsNoFill
+                        text: "Tokens & Surfaces"
+                        role: "display"
+                        mode: "words"
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        ExpressiveText {
+                            id: hWordsFill
+                            Layout.fillWidth: true
+                            text: "Fluid Container Transforms & Shared Elements"
+                            role: "headline"
+                            mode: "words"
+                        }
+                        Action { text: "Action" }
+                    }
+                    ExpressiveText {
+                        id: hChars
+                        text: "Animated Typography"
+                        role: "headline"
+                        mode: "chars"
+                    }
+                    ExpressiveText {
+                        id: hNarrow
+                        Layout.preferredWidth: 240
+                        text: "Fluid Container Transforms & Shared Elements"
+                        role: "headline"
+                        mode: "words"
+                    }
+                }
+            }
+        )", QUrl(QStringLiteral("qrc:/heading_geom.qml")));
+        QVERIFY2(comp.status() == QQmlComponent::Ready, qPrintable(comp.errorString()));
+        auto *window = qobject_cast<QQuickWindow *>(comp.create());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        auto *theme = getTheme(engine);
+        resetTheme(theme);
+        QCoreApplication::processEvents();
+        QCoreApplication::processEvents();
+
+        auto *ref = window->property("refText").value<QQuickItem *>();
+        const qreal singleLineH = ref->implicitHeight();
+        auto *wNoFill = window->property("wordsNoFill").value<QQuickItem *>();
+        auto *wFill = window->property("wordsFill").value<QQuickItem *>();
+        auto *hChars = window->property("charsHeading").value<QQuickItem *>();
+        auto *hNarrow = window->property("narrowHeading").value<QQuickItem *>();
+        QVERIFY(wNoFill && wFill && hChars && hNarrow);
+
+        // Unwrapped headings must stay on a single line at wide desktop width (even without Layout.fillWidth)
+        QVERIFY2(wNoFill->implicitWidth() >= 250.0,
+                 qPrintable(QString("Tokens & Surfaces implicitWidth collapsed: %1").arg(wNoFill->implicitWidth())));
+        QVERIFY2(wNoFill->height() <= wNoFill->property("_rolePixelSize").toReal() * 1.8,
+                 qPrintable(QString("Tokens & Surfaces wrapped unexpectedly: %1x%2").arg(wNoFill->width()).arg(wNoFill->height())));
+        QVERIFY2(wFill->height() <= singleLineH * 1.35,
+                 qPrintable(QString("Morph heading wrapped unexpectedly: %1x%2 vs singleLineH=%3").arg(wFill->width()).arg(wFill->height()).arg(singleLineH)));
+        QVERIFY2(hChars->height() <= singleLineH * 1.35,
+                 qPrintable(QString("Chars heading wrapped unexpectedly: %1x%2 vs singleLineH=%3").arg(hChars->width()).arg(hChars->height()).arg(singleLineH)));
+        // Narrow heading must wrap onto multiple lines cleanly
+        QVERIFY2(hNarrow->height() >= singleLineH * 1.8,
+                 qPrintable(QString("Narrow heading failed to wrap: %1x%2 vs singleLineH=%3").arg(hNarrow->width()).arg(hNarrow->height()).arg(singleLineH)));
+
+        delete window;
+    }
+
+    void staggerRepeaterUniqueIndicesAndDelays() {
+        QQmlApplicationEngine engine;
+        QQmlComponent comp(&engine);
+        comp.setData(QByteArrayLiteral(
+            "import QtQuick\n"
+            "import Hasu.Motion 1.0\n"
+            "Window {\n"
+            "    width: 640; height: 240; visible: true\n"
+            "    property alias grp: sGroup\n"
+            "    property alias rep: sRep\n"
+            "    StaggerGroup {\n"
+            "        id: sGroup\n"
+            "        shown: true\n"
+            "        stepDelay: 45\n"
+            "        reverseOnExit: true\n"
+            "        mode: 'slideUp'\n"
+            "    }\n"
+            "    Row {\n"
+            "        Repeater {\n"
+            "            id: sRep\n"
+            "            model: 8\n"
+            "            delegate: Item {\n"
+            "                id: slot\n"
+            "                required property int index\n"
+            "                width: 40; height: 40\n"
+            "                property alias stagger: tile\n"
+            "                StaggerItem {\n"
+            "                    id: tile\n"
+            "                    anchors.fill: parent\n"
+            "                    group: sGroup\n"
+            "                    index: slot.index\n"
+            "                    count: 8\n"
+            "                    readonly property string tileTitle: 'Tile ' + String.fromCharCode(35) + (slot.index + 1)\n"
+            "                    readonly property int expectedDelay: Theme.staggerDelay(slot.index, sGroup.stepDelay)\n"
+            "                }\n"
+            "            }\n"
+            "        }\n"
+            "    }\n"
+            "}\n"
+        ), QUrl(QStringLiteral("qrc:/stagger_indices.qml")));
+        QVERIFY2(comp.status() == QQmlComponent::Ready, qPrintable(comp.errorString()));
+        auto *window = qobject_cast<QQuickWindow *>(comp.create());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        auto *theme = getTheme(engine);
+        resetTheme(theme);
+
+        auto *grp = window->property("grp").value<QObject *>();
+        auto *rep = window->property("rep").value<QObject *>();
+        QVERIFY(grp && rep);
+        QCOMPARE(grp->property("_highestIndex").toInt(), 7);
+
+        auto getTile = [&](int idx) -> QQuickItem * {
+            QQuickItem *slot = nullptr;
+            if (!QMetaObject::invokeMethod(rep, "itemAt", Q_RETURN_ARG(QQuickItem *, slot), Q_ARG(int, idx)) || !slot)
+                return nullptr;
+            return slot->property("stagger").value<QQuickItem *>();
+        };
+
+        for (int i = 0; i < 8; ++i) {
+            auto *item = getTile(i);
+            QVERIFY(item);
+            QCOMPARE(item->property("index").toInt(), i);
+            QCOMPARE(item->property("tileTitle").toString(), QStringLiteral("Tile #%1").arg(i + 1));
+            QCOMPARE(item->property("expectedDelay").toInt(), i * 45);
+        }
+
+        // Reverse exit: tile 7 starts hiding before tile 0
+        QVERIFY(grp->setProperty("shown", false));
+        auto *tile0 = getTile(0);
+        auto *tile7 = getTile(7);
+        QVERIFY(tile0 && tile7);
+        QCOMPARE(tile7->property("shown").toBool(), false); // exit delay 0 for last tile
+        QCOMPARE(tile0->property("shown").toBool(), true);  // exit delay > 0 for first tile
+
+        // Interrupt mid-exit and replay via restart()
+        QSignalSpy restartSpy(grp, SIGNAL(restarted()));
+        QVERIFY(QMetaObject::invokeMethod(grp, "restart"));
+        QTRY_VERIFY(restartSpy.count() == 1);
+        QTRY_VERIFY(tile0->property("shown").toBool() && tile7->property("shown").toBool());
+
+        delete window;
+    }
+
+    void expressiveTextBidiAndGraphemeShaping() {
+        QQmlApplicationEngine engine;
+        QQmlComponent comp(&engine);
+        comp.setData(R"(
+            import QtQuick
+            import Hasu.Motion 1.0
+            Window {
+                width: 640; height: 320; visible: true
+                property alias mixedChars: mc
+                property alias mixedWords: mw
+                property alias arabicChars: ac
+                property alias hebrewChars: hc
+                property alias devanagariChars: dc
+                property alias zwjChars: zc
+                property alias flagChars: fc
+                property alias skinChars: sc
+                ExpressiveText { id: mc; mode: "chars"; text: "日本語 • Français • العربية • 🚀 Spring" }
+                ExpressiveText { id: mw; mode: "words"; text: "مرحبا بالعالم Hello" }
+                ExpressiveText { id: ac; mode: "chars"; text: "العربية" }
+                ExpressiveText { id: hc; mode: "chars"; text: "שלום עולם" }
+                ExpressiveText { id: dc; mode: "chars"; text: "नमस्ते" }
+                ExpressiveText { id: zc; mode: "chars"; text: "\uD83D\uDC68\u200D\uD83D\uDC69\u200D\uD83D\uDC67\u200D\uD83D\uDC66 ok" }
+                ExpressiveText { id: fc; mode: "chars"; text: "\uD83C\uDDEF\uD83C\uDDF5!" }
+                ExpressiveText { id: sc; mode: "chars"; text: "\uD83D\uDC4D\uD83C\uDFFD!" }
+            }
+        )", QUrl(QStringLiteral("qrc:/bidi_grapheme.qml")));
+        QVERIFY2(comp.status() == QQmlComponent::Ready, qPrintable(comp.errorString()));
+        auto *window = qobject_cast<QQuickWindow *>(comp.create());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        auto *theme = getTheme(engine);
+        resetTheme(theme);
+
+        // RTL, Arabic, Hebrew, mixed-direction, and Indic must bypass token splitting to preserve native shaping
+        for (const char *name : {"mixedChars", "mixedWords", "arabicChars", "hebrewChars", "devanagariChars"}) {
+            auto *it = window->property(name).value<QQuickItem *>();
+            QVERIFY(it);
+            QVERIFY2(it->property("_requiresNativeWholeText").toBool(), name);
+            QVERIFY2(!it->property("_useTokenFlow").toBool(), name);
+            QCOMPARE(it->property("_tokens").toList().size(), 0);
+        }
+
+        // Grapheme clusters: ZWJ family, regional flag, skin tone modifier remain single intact tokens
+        auto *zc = window->property("zwjChars").value<QQuickItem *>();
+        QCOMPARE(zc->property("_useTokenFlow").toBool(), true);
+        QCOMPARE(zc->property("_tokens").toList().size(), 4); // family, ' ', 'o', 'k'
+        QCOMPARE(zc->property("_tokens").toList().at(0).toString(), QStringLiteral("👨‍👩‍👧‍👦"));
+
+        auto *fc = window->property("flagChars").value<QQuickItem *>();
+        QCOMPARE(fc->property("_tokens").toList().size(), 2); // flag, '!'
+        QCOMPARE(fc->property("_tokens").toList().at(0).toString(), QStringLiteral("🇯🇵"));
+
+        auto *sc = window->property("skinChars").value<QQuickItem *>();
+        QCOMPARE(sc->property("_tokens").toList().size(), 2); // thumbs-up + medium skin tone, '!'
+        QCOMPARE(sc->property("_tokens").toList().at(0).toString(), QStringLiteral("👍🏽"));
+
+        delete window;
+    }
+
+    void containerTransformCompactCentering() {
+        QQmlApplicationEngine engine;
+        QQmlComponent comp(&engine);
+        comp.setData(R"(
+            import QtQuick
+            import QtQuick.Controls
+            import QtQuick.Layouts
+            import Hasu.Motion 1.0
+            Window {
+                width: 480; height: 260; visible: true
+                property alias morph: ct
+                property alias compactLbl: lblRef
+                property Item trackedLabel: null
+                ContainerTransform {
+                    id: ct
+                    anchors.centerIn: parent
+                    compactWidth: 184
+                    compactHeight: 52
+                    expandedWidth: 360
+                    expandedHeight: 200
+                    compactContent: Component {
+                        Item {
+                            RowLayout {
+                                anchors.centerIn: parent
+                                Label {
+                                    text: "Open Composer"
+                                    horizontalAlignment: Text.AlignHCenter
+                                    verticalAlignment: Text.AlignVCenter
+                                    Component.onCompleted: trackedLabel = this
+                                }
+                            }
+                        }
+                    }
+                    expandedContent: Component { Item {} }
+                }
+                Item { id: lblRef }
+            }
+        )", QUrl(QStringLiteral("qrc:/ct_center.qml")));
+        QVERIFY2(comp.status() == QQmlComponent::Ready, qPrintable(comp.errorString()));
+        auto *window = qobject_cast<QQuickWindow *>(comp.create());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        QCoreApplication::processEvents();
+
+        auto *ct = window->property("morph").value<QQuickItem *>();
+        auto *lbl = window->property("trackedLabel").value<QQuickItem *>();
+        QVERIFY(ct && lbl);
+        const QPointF ctCenter = ct->mapToScene(QPointF(ct->width() * 0.5, ct->height() * 0.5));
+        const QPointF lblCenter = lbl->mapToScene(QPointF(lbl->width() * 0.5, lbl->height() * 0.5));
+        QVERIFY2(std::abs(ctCenter.x() - lblCenter.x()) <= 2.0,
+                 qPrintable(QString("Horizontal center mismatch: ct=%1 lbl=%2").arg(ctCenter.x()).arg(lblCenter.x())));
+        QVERIFY2(std::abs(ctCenter.y() - lblCenter.y()) <= 2.0,
+                 qPrintable(QString("Vertical center mismatch: ct=%1 lbl=%2").arg(ctCenter.y()).arg(lblCenter.y())));
+
+        delete window;
+    }
+
+    void liquidBackdropReadabilityContrast() {
+        auto relLum = [](const QColor &c) -> double {
+            auto ch = [](double v) { return v <= 0.03928 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4); };
+            return 0.2126 * ch(c.redF()) + 0.7152 * ch(c.greenF()) + 0.0722 * ch(c.blueF());
+        };
+        auto ratio = [&](const QColor &a, const QColor &b) -> double {
+            const double l1 = relLum(a), l2 = relLum(b);
+            return (std::max(l1, l2) + 0.05) / (std::min(l1, l2) + 0.05);
+        };
+        auto blend = [](const QColor &bg, const QColor &fg, double alpha) {
+            return QColor::fromRgbF(
+                bg.redF() * (1.0 - alpha) + fg.redF() * alpha,
+                bg.greenF() * (1.0 - alpha) + fg.greenF() * alpha,
+                bg.blueF() * (1.0 - alpha) + fg.blueF() * alpha
+            );
+        };
+
+        QQmlApplicationEngine engine;
+        engine.load(QUrl(QStringLiteral("qrc:/Suite.qml")));
+        auto *theme = getTheme(engine);
+        QVERIFY(theme);
+
+        // Verify ShadersPage's rgba(surface, 0.86) caption pill preserves >= 4.5:1 even over peak aurora lobes (intensity=0.65)
+        for (bool dark : {true, false}) {
+            theme->setProperty("dark", dark);
+            const QColor base = theme->property("surface").value<QColor>();
+            const QColor prim = theme->property("accent").value<QColor>();
+            const QColor ink = theme->property("ink").value<QColor>();
+            const QColor muted = theme->property("inkMuted").value<QColor>();
+
+            const double inten = 0.65;
+            QColor peak = blend(base, prim, std::min(0.85, 0.62 * inten));
+            peak = QColor::fromRgbF(
+                std::min(1.0, peak.redF() + prim.redF() * 0.14 * inten),
+                std::min(1.0, peak.greenF() + prim.greenF() * 0.14 * inten),
+                std::min(1.0, peak.blueF() + prim.blueF() * 0.14 * inten)
+            );
+            const QColor pillBg = blend(peak, base, 0.86);
+            QVERIFY2(ratio(ink, pillBg) >= 4.5, qPrintable(QString("dark=%1 ink on pill=%2").arg(dark).arg(ratio(ink, pillBg))));
+            QVERIFY2(ratio(muted, pillBg) >= 4.5, qPrintable(QString("dark=%1 muted on pill=%2").arg(dark).arg(ratio(muted, pillBg))));
+        }
+        resetTheme(theme);
+    }
 };
 
 QTEST_MAIN(Interaction)

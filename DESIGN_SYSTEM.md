@@ -91,6 +91,8 @@ Offscreen software testing verifies builds, layout geometry, accessibility wirin
 8. Keyboard hover/focus ring visibility, resizing, and nested scrolling (`GestureCard` with `allowVertical: false` inside vertical `Flickable`).
 
 **Backend verification status**:
-- Software (`QT_QUICK_BACKEND=software`, `offscreen`): **Verified** (30/30 tests, gallery smoke + screenshots, external consumer).
-- OpenGL RHI (Hyprland / Wayland / AMD Renoir): **Pending manual hardware check**.
+- Software (`QT_QUICK_BACKEND=software`, `offscreen`): **Verified** (35/35 tests, gallery smoke + live-motion screenshots, external consumer).
+- OpenGL RHI (Hyprland / Wayland / AMD Renoir): **GPU shader path confirmed active on `672f65e`**; re-verify visual polish (single-line headings, Tile #1–#8 delays, connected Arabic shaping, centered `Open Composer`, `Shaders` readability pill) on the updated SHA.
 - Vulkan, Metal, Direct3D 11 RHI: **Unverified** (offline `.qsb` shader targets SPIR-V 100, MSL 12, HLSL 50 compile cleanly).
+
+> **Compositor vs Application Opacity**: All `Theme.qml` surface tokens (`canvas`, `surface`, `surfaceSubtle`, `surfaceElevated`, `surfaceHigh`) are 100% opaque (`alpha = 1.0`). Whole-window translucency on Hyprland comes from compositor window rules (`active_opacity` / `inactive_opacity`), not from Motion theme defaults. When placing text directly over high-intensity `LiquidBackdrop` (`intensity >= 0.45`), pair the text with a subtle opaque/semi-opaque tonal surface (or keep `intensity <= 0.28`) to maintain WCAG `>= 4.5:1` contrast over peak aurora lobes.
