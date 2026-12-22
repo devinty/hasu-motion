@@ -18,6 +18,7 @@ Control {
             Layout.fillWidth: true
             spacing: 4
             ExpressiveText {
+                Layout.fillWidth: true
                 text: qsTr("Tokens & Surfaces")
                 role: "display"
                 mode: "words"

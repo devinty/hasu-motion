@@ -12,6 +12,7 @@ Control {
         spacing: Theme.spaceLg
 
     ExpressiveText {
+        Layout.fillWidth: true
         text: qsTr("Fluid Container Transforms & Shared Elements")
         role: "headline"
         mode: "words"
@@ -33,12 +34,16 @@ Control {
                     Layout.fillWidth: true
                     spacing: 2
                     Label {
+                        Layout.fillWidth: true
                         text: qsTr("ContainerTransform")
                         color: Theme.ink
                         font.pixelSize: Theme.titleSize
                         font.bold: true
+                        elide: Text.ElideRight
                     }
                     Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
                         text: qsTr("Compact pill morphs physically into an expanded surface and reverses mid-flight on toggle.")
                         color: Theme.inkMuted
                         font.pixelSize: Theme.captionSize
@@ -70,13 +75,17 @@ Control {
                     tapCompactToExpand: true
 
                     compactContent: Component {
-                        RowLayout {
-                            anchors.centerIn: parent
-                            spacing: 8
-                            Label {
-                                text: qsTr("Open Composer")
-                                color: Theme.onAccent
-                                font.bold: true
+                        Item {
+                            RowLayout {
+                                anchors.centerIn: parent
+                                spacing: 8
+                                Label {
+                                    text: qsTr("Open Composer")
+                                    color: Theme.onAccent
+                                    font.bold: true
+                                    horizontalAlignment: Text.AlignHCenter
+                                    verticalAlignment: Text.AlignVCenter
+                                }
                             }
                         }
                     }

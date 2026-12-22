@@ -54,14 +54,18 @@ int main(int argc, char **argv) {
             bool reduced;
         };
         const QList<Shot> shots = {
-            {"workspace_1024x768_dark.png", 1, 1024, 768, true, true},
+            {"overview_1920x1080_dark.png", 0, 1920, 1080, true, false},
+            {"workspace_1024x768_dark.png", 1, 1024, 768, true, false},
             {"workspace_1366x768_light.png", 1, 1366, 768, false, true},
-            {"workspace_1920x1080_dark.png", 1, 1920, 1080, true, true},
-            {"navigation_1366x768_dark.png", 2, 1366, 768, true, true},
-            {"layouts_1024x768_dark.png", 10, 1024, 768, true, true},
-            {"layouts_560x760_narrow.png", 10, 560, 760, true, true},
-            {"typography_1024x768_dark.png", 7, 1024, 768, true, true},
+            {"navigation_1366x768_dark.png", 2, 1366, 768, true, false},
+            {"springs_1920x1080_dark.png", 3, 1920, 1080, true, false},
+            {"feedback_1920x1080_dark.png", 4, 1920, 1080, true, false},
+            {"morph_1920x1080_dark.png", 5, 1920, 1080, true, false},
+            {"choreography_1920x1080_dark.png", 6, 1920, 1080, true, false},
+            {"typography_1920x1080_dark.png", 7, 1920, 1080, true, false},
+            {"shaders_1920x1080_dark.png", 8, 1920, 1080, true, false},
             {"shaders_1024x768_light.png", 8, 1024, 768, false, true},
+            {"layouts_560x760_narrow.png", 10, 560, 760, true, false},
         };
 
         auto step = std::make_shared<int>(0);
@@ -77,7 +81,8 @@ int main(int argc, char **argv) {
             window->setProperty("currentPage", s.page);
             window->setMinimumSize(QSize(qMin(s.w, 760), qMin(s.h, 540)));
             window->resize(s.w, s.h);
-            QTimer::singleShot(140, window, [window, outDir, s, step, runShot]() {
+            const int settleMs = s.reduced ? 180 : 650;
+            QTimer::singleShot(settleMs, window, [window, outDir, s, step, runShot]() {
                 const QImage img = window->grabWindow();
                 if (!img.isNull())
                     img.save(outDir + QLatin1Char('/') + QString::fromLatin1(s.name));
@@ -85,8 +90,8 @@ int main(int argc, char **argv) {
                 (*runShot)();
             });
         };
-        QTimer::singleShot(180, window, [runShot]() { (*runShot)(); });
-        QTimer::singleShot(25000, &app, [&] { app.exit(3); });
+        QTimer::singleShot(200, window, [runShot]() { (*runShot)(); });
+        QTimer::singleShot(30000, &app, [&] { app.exit(3); });
     }
     return app.exec();
 }

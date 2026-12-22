@@ -19,6 +19,7 @@ Control {
             Layout.fillWidth: true
             spacing: 4
             ExpressiveText {
+                Layout.fillWidth: true
                 text: qsTr("Physics Springs & Interruptibility")
                 role: "headline"
                 mode: "words"
@@ -126,12 +127,15 @@ Control {
                     Layout.fillWidth: true
                     spacing: 2
                     Label {
+                        Layout.fillWidth: true
                         text: qsTr("SpringDynamics — Velocity Impulse Oscillator")
                         color: Theme.ink
                         font.pixelSize: Theme.titleSize
                         font.bold: true
+                        elide: Text.ElideRight
                     }
                     Label {
+                        Layout.fillWidth: true
                         text: qsTr("pos: %1 px  |  vel: %2 px/s")
                             .arg(impulseSpring.value.toFixed(1))
                             .arg(impulseSpring.velocity.toFixed(0))
