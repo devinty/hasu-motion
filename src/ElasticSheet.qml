@@ -12,15 +12,19 @@ Item {
 
     default property alias contentData: bodyContainer.data
 
-    readonly property real halfHeight: Math.max(collapsedHeight + 40, height * halfRatio)
-    readonly property real expandedHeight: Math.max(halfHeight + 40, height * expandedRatio)
+    readonly property real _safeCollapsedHeight: isFinite(collapsedHeight) ? Math.max(40, collapsedHeight) : 72
+    readonly property real _safeHalfRatio: isFinite(halfRatio) ? Math.max(0.1, Math.min(0.95, halfRatio)) : 0.48
+    readonly property real _safeExpandedRatio: isFinite(expandedRatio) ? Math.max(_safeHalfRatio, Math.min(1.0, expandedRatio)) : 0.88
+
+    readonly property real halfHeight: Math.max(_safeCollapsedHeight + 40, Math.max(0, height) * _safeHalfRatio)
+    readonly property real expandedHeight: Math.max(halfHeight + 40, Math.max(0, height) * _safeExpandedRatio)
     readonly property real currentHeight: heightSpring.value
     readonly property real progress: {
-        var span = Math.max(1, expandedHeight - collapsedHeight)
-        return Math.max(0.0, Math.min(1.0, (heightSpring.value - collapsedHeight) / span))
+        var span = Math.max(1, expandedHeight - _safeCollapsedHeight)
+        return Math.max(0.0, Math.min(1.0, (heightSpring.value - _safeCollapsedHeight) / span))
     }
 
-    property real _dragStartHeight: collapsedHeight
+    property real _dragStartHeight: _safeCollapsedHeight
     property real _lastVy: 0
     property bool _completed: false
     property real _pendingVelocity: 0
@@ -41,7 +45,7 @@ Item {
             return halfHeight
         case "collapsed":
         default:
-            return collapsedHeight
+            return _safeCollapsedHeight
         }
     }
 
@@ -128,8 +132,8 @@ Item {
     // Sheet surface
     Surface {
         id: sheet
-        width: root.width
-        height: Math.max(root.collapsedHeight * 0.7, heightSpring.value)
+        width: Math.max(0, root.width)
+        height: Math.max(root._safeCollapsedHeight * 0.7, heightSpring.value)
         anchors.bottom: parent.bottom
         padding: 0
         tone: "elevated"
@@ -215,7 +219,7 @@ Item {
                     } else {
                         var velocityHeight = root._clampVelocity(-root._lastVy)
                         var projected = heightSpring.value + velocityHeight * 0.14
-                        var cDist = Math.abs(projected - root.collapsedHeight)
+                        var cDist = Math.abs(projected - root._safeCollapsedHeight)
                         var hDist = Math.abs(projected - root.halfHeight)
                         var eDist = Math.abs(projected - root.expandedHeight)
 
@@ -242,8 +246,8 @@ Item {
                     var clampedH = rawH
                     if (rawH > root.expandedHeight) {
                         clampedH = root.expandedHeight + (rawH - root.expandedHeight) * 0.25
-                    } else if (rawH < root.collapsedHeight) {
-                        clampedH = root.collapsedHeight - (root.collapsedHeight - rawH) * 0.25
+                    } else if (rawH < root._safeCollapsedHeight) {
+                        clampedH = root._safeCollapsedHeight - (root._safeCollapsedHeight - rawH) * 0.25
                     }
                     heightSpring.snap(Math.max(40, clampedH))
                     root._lastVy = root._clampVelocity(centroid.velocity.y)
