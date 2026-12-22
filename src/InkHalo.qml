@@ -7,6 +7,9 @@ Item {
     property real maxOpacity: 0.22
     property real cornerRadius: Theme.cornerMedium
 
+    readonly property real _safeMaxOpacity: isFinite(maxOpacity) ? Math.max(0.0, Math.min(1.0, maxOpacity)) : 0.0
+    readonly property real _safeRadius: isFinite(cornerRadius) ? Math.max(0.0, cornerRadius) : 0.0
+
     property real _originX: width * 0.5
     property real _originY: height * 0.5
     property real _maxRadius: 1
@@ -23,6 +26,10 @@ Item {
     }
 
     function burst(px, py) {
+        if (width <= 0 || height <= 0) {
+            _stopAndReset()
+            return
+        }
         var cx = (px !== undefined && isFinite(px)) ? px : width * 0.5
         var cy = (py !== undefined && isFinite(py)) ? py : height * 0.5
         _originX = cx
@@ -35,13 +42,13 @@ Item {
             burstAnim.stop()
             fadeAnim.stop()
             _progress = 1.0
-            _fade = maxOpacity
+            _fade = _safeMaxOpacity
             return
         }
         burstAnim.stop()
         fadeAnim.stop()
         _progress = 0.08
-        _fade = maxOpacity
+        _fade = _safeMaxOpacity
         burstAnim.start()
     }
 
@@ -86,7 +93,7 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        radius: root.cornerRadius
+        radius: root._safeRadius
         color: "transparent"
         clip: true
 

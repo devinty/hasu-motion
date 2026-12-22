@@ -25,6 +25,9 @@ AbstractButton {
     implicitHeight: Math.max(56, implicitContentHeight + topPadding + bottomPadding)
 
     readonly property bool _motionActive: Theme.motionEnabled
+    readonly property real _safeRadius: isFinite(cornerRadius) ? Math.max(0, cornerRadius) : 0
+    readonly property real _safePressScale: isFinite(pressScale) ? pressScale : 1.0
+    readonly property real _safeHoverScale: isFinite(hoverScale) ? hoverScale : 1.0
 
     on_MotionActiveChanged: {
         scaleBehavior.enabled = _motionActive
@@ -40,14 +43,14 @@ AbstractButton {
             control.scale = Qt.binding(function() {
                 return !control._motionActive || !control.enabled
                     ? 1.0
-                    : (control.down ? control.pressScale : (control.hovered ? control.hoverScale : 1.0))
+                    : (control.down ? control._safePressScale : (control.hovered ? control._safeHoverScale : 1.0))
             })
         }
     }
 
     scale: !_motionActive || !control.enabled
         ? 1.0
-        : (control.down ? control.pressScale : (control.hovered ? control.hoverScale : 1.0))
+        : (control.down ? control._safePressScale : (control.hovered ? control._safeHoverScale : 1.0))
 
     Behavior on scale {
         id: scaleBehavior
@@ -58,8 +61,8 @@ AbstractButton {
     background: Surface {
         id: surfaceBg
         tone: control.selected ? "accent" : control.tone
-        outlined: control.outlined || control.selected
-        cornerRadius: control.cornerRadius
+        outlined: control.outlined && !control.selected
+        cornerRadius: control._safeRadius
         animateTone: control.animateTone
         padding: 0
         opacity: control.enabled ? 1.0 : 0.55
@@ -106,7 +109,7 @@ AbstractButton {
         FocusRing {
             target: surfaceBg
             active: control.visualFocus
-            radius: control.cornerRadius
+            radius: control._safeRadius
             strokeWidth: Theme.focusStrokeWidth
             outset: Theme.focusOutset
         }

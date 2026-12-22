@@ -30,32 +30,37 @@ Surface {
         return String(entry)
     }
 
-    function _select(idx) {
+    function _select(idx, transferFocus) {
         if (!root.enabled || count <= 0)
             return
         var next = Math.max(0, Math.min(count - 1, idx))
         if (next !== root.currentIndex)
             root.currentIndex = next
+        if (transferFocus) {
+            var targetBtn = segRepeater.itemAt(next)
+            if (targetBtn)
+                targetBtn.forceActiveFocus(Qt.TabFocusReason)
+        }
         root.activated(next)
     }
 
     tone: "subtle"
     outlined: true
     padding: 4
-    cornerRadius: cornerRadiusOverride
+    cornerRadius: isFinite(cornerRadiusOverride) ? Math.max(0, cornerRadiusOverride) : 0
     implicitHeight: _innerHeight + topPadding + bottomPadding
     implicitWidth: Math.max(120, count * (compact ? 72 : 96) + leftPadding + rightPadding)
     Accessible.role: Accessible.PageTabList
 
     Keys.onLeftPressed: function(event) {
         if (count > 0) {
-            _select((safeIndex - 1 + count) % count)
+            _select((safeIndex - 1 + count) % count, true)
             event.accepted = true
         }
     }
     Keys.onRightPressed: function(event) {
         if (count > 0) {
-            _select((safeIndex + 1) % count)
+            _select((safeIndex + 1) % count, true)
             event.accepted = true
         }
     }
@@ -64,7 +69,7 @@ Surface {
         id: track
         implicitHeight: root._innerHeight
         implicitWidth: Math.max(112, root.count * (root.compact ? 64 : 88))
-        readonly property real segWidth: root.count > 0 ? (width / root.count) : 0
+        readonly property real segWidth: root.count > 0 ? Math.max(0, width) / root.count : 0
 
         Rectangle {
             id: indicator
@@ -103,6 +108,7 @@ Surface {
         Row {
             anchors.fill: parent
             Repeater {
+                id: segRepeater
                 model: root.count
                 delegate: AbstractButton {
                     id: segBtn
@@ -117,7 +123,7 @@ Surface {
                     hoverEnabled: true
                     Accessible.role: Accessible.PageTab
                     Accessible.name: itemLabel
-                    onClicked: root._select(index)
+                    onClicked: root._select(index, false)
 
                     Rectangle {
                         anchors.fill: parent

@@ -11,6 +11,8 @@ Item {
     property color trackColor: Theme.outline
     property string accessibleLabel: ""
 
+    readonly property real _safeThickness: isFinite(thickness) ? Math.max(2, thickness) : 6
+    readonly property real _safeRadius: isFinite(cornerRadius) ? Math.max(0, cornerRadius) : 0
     readonly property real clampedValue: isFinite(value) ? Math.max(0.0, Math.min(1.0, value)) : 0.0
     readonly property color fillColor: {
         switch (tone) {
@@ -36,7 +38,7 @@ Item {
         && root.width > 0 && Theme.motionEnabled
 
     implicitWidth: 200
-    implicitHeight: Math.max(2, thickness)
+    implicitHeight: _safeThickness
 
     Accessible.role: Accessible.ProgressBar
     Accessible.name: accessibleLabel.length > 0
@@ -96,7 +98,7 @@ Item {
     Rectangle {
         id: track
         anchors.fill: parent
-        radius: root.cornerRadius
+        radius: root._safeRadius
         color: root.trackColor
         clip: true
 
@@ -106,7 +108,7 @@ Item {
             height: parent.height
             width: Math.max(root._displayValue > 0.002 ? Math.min(parent.width, parent.height) : 0,
                             parent.width * root._displayValue)
-            radius: root.cornerRadius
+            radius: root._safeRadius
             color: root.fillColor
         }
 
@@ -114,11 +116,11 @@ Item {
         Rectangle {
             visible: root.indeterminate
             height: parent.height
-            width: Math.max(parent.height * 2, parent.width * 0.34)
+            width: Math.min(parent.width, Math.max(parent.height * 2, parent.width * 0.34))
             x: Theme.motionEnabled
                 ? (root._sweep * parent.width)
                 : ((parent.width - width) * 0.5)
-            radius: root.cornerRadius
+            radius: root._safeRadius
             color: root.fillColor
             opacity: Theme.motionEnabled ? 1.0 : 0.72
         }
