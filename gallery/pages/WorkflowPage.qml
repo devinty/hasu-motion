@@ -29,7 +29,7 @@ Control {
 
         BreadcrumbBar {
             Layout.fillWidth: true
-            model: [qsTr("Setup"), qsTr("Details"), qsTr("Options"), qsTr("Review")]
+            model: [qsTr("Setup"), qsTr("Identity"), qsTr("Behavior"), qsTr("Review")].slice(0, page.step + 2)
             onActivated: function(idx) {
                 if (idx >= 1)
                     page.step = Math.min(2, idx - 1)

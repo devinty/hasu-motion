@@ -44,19 +44,31 @@ Item {
         root.activated(next)
     }
 
+    function _stepEnabled(delta) {
+        if (count <= 0)
+            return
+        for (var step = 1; step <= count; ++step) {
+            var cand = (safeIndex + delta * step + count * step) % count
+            if (!_disabledAt(cand)) {
+                _select(cand)
+                return
+            }
+        }
+    }
+
     implicitWidth: 320
     implicitHeight: Math.max(40, Theme.controlHeight)
     Accessible.role: Accessible.PageTabList
 
     Keys.onLeftPressed: function(event) {
         if (count > 0) {
-            _select((safeIndex - 1 + count) % count)
+            _stepEnabled(-1)
             event.accepted = true
         }
     }
     Keys.onRightPressed: function(event) {
         if (count > 0) {
-            _select((safeIndex + 1) % count)
+            _stepEnabled(1)
             event.accepted = true
         }
     }
@@ -64,10 +76,20 @@ Item {
         if (count <= 0)
             return
         if (event.key === Qt.Key_Home) {
-            _select(0)
+            for (var i = 0; i < count; ++i) {
+                if (!_disabledAt(i)) {
+                    _select(i)
+                    break
+                }
+            }
             event.accepted = true
         } else if (event.key === Qt.Key_End) {
-            _select(count - 1)
+            for (var j = count - 1; j >= 0; --j) {
+                if (!_disabledAt(j)) {
+                    _select(j)
+                    break
+                }
+            }
             event.accepted = true
         }
     }

@@ -53,7 +53,7 @@ Control {
                     Action { text: qsTr("Text"); variant: "text" }
                     Action { text: qsTr("Destructive"); variant: "destructive" }
                     Action { text: qsTr("Compact"); variant: "compact" }
-                    Action { iconText: "＋"; variant: "icon"; Accessible.name: qsTr("Add item") }
+                    Action { iconText: "＋"; variant: "icon"; font.pixelSize: Theme.titleMediumSize; Accessible.name: qsTr("Add item") }
                     Action {
                         text: page.busyBtn ? qsTr("Saving...") : qsTr("Toggle Loading")
                         loading: page.busyBtn
@@ -220,6 +220,29 @@ Control {
         }
 
         // Feedback & Dialog trigger
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: Theme.spaceLg
+            CheckControl { text: qsTr("Enable previews"); checked: true }
+            RadioControl { text: qsTr("Option A"); checked: true }
+            RadioControl { text: qsTr("Option B") }
+            ValueSlider { Layout.fillWidth: true; value: 0.62 }
+            DragHandle {}
+            Action {
+                text: qsTr("Popover")
+                variant: "outlined"
+                onClicked: demoPopover.open()
+            }
+        }
+
+        StateView {
+            Layout.fillWidth: true
+            state: "empty"
+            title: qsTr("No items selected")
+            message: qsTr("Reusable loading, empty, error, and unavailable state surface with optional retry action.")
+            actionText: qsTr("Refresh")
+        }
+
         InlineMessage {
             Layout.fillWidth: true
             tone: "info"
@@ -227,6 +250,15 @@ Control {
             message: qsTr("Use MotionDialog for modal confirmation and NotificationStack for transient toasts.")
             actionText: qsTr("Open Dialog")
             onActionClicked: demoDialog.open()
+        }
+
+        MotionPopover {
+            id: demoPopover
+            x: 120; y: 240
+            Label {
+                text: qsTr("Floating MotionPopover (Escape closes)")
+                color: Theme.ink
+            }
         }
 
         MotionDialog {
