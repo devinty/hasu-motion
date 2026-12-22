@@ -68,38 +68,120 @@ Item {
         ? (prefix + _clampedNumericValue.toFixed(_safeDecimals) + suffix)
         : text
 
-    readonly property bool _useTokenFlow: Theme.motionEnabled && !numeric && (mode === "words" || mode === "chars")
+    readonly property bool _requiresNativeWholeText: {
+        if (numeric || (mode !== "words" && mode !== "chars"))
+            return false
+        if (_hasBidiOrRtl(text))
+            return true
+        if (mode === "chars" && _hasComplexShaping(text))
+            return true
+        return false
+    }
+    readonly property bool _useTokenFlow: Theme.motionEnabled && !numeric
+        && (mode === "words" || mode === "chars") && !_requiresNativeWholeText
     readonly property bool _useMorph: Theme.motionEnabled && !numeric && mode === "morph"
 
-    function _isCombiningCode(code) {
-        return (code >= 0x0300 && code <= 0x036F)
-            || (code >= 0x1AB0 && code <= 0x1AFF)
-            || (code >= 0x1DC0 && code <= 0x1DFF)
-            || (code >= 0x20D0 && code <= 0x20FF)
-            || (code >= 0xFE00 && code <= 0xFE0F)
-            || (code >= 0xFE20 && code <= 0xFE2F)
+    function _hasBidiOrRtl(str) {
+        for (var i = 0; i < str.length; ++i) {
+            var code = str.charCodeAt(i)
+            // Hebrew, Arabic, Syriac, Thaana, N'Ko, Samaritan/Mandaic, Arabic Extended
+            if ((code >= 0x0590 && code <= 0x08FF)
+                || (code >= 0xFB1D && code <= 0xFDFF)
+                || (code >= 0xFE70 && code <= 0xFEFF)
+                || code === 0x200E || code === 0x200F
+                || (code >= 0x202A && code <= 0x202E)
+                || (code >= 0x2066 && code <= 0x2069)) {
+                return true
+            }
+        }
+        return false
+    }
+
+    function _hasComplexShaping(str) {
+        for (var i = 0; i < str.length; ++i) {
+            var code = str.charCodeAt(i)
+            // Devanagari..Malayalam, Sinhala, Thai, Lao, Tibetan, Myanmar, Khmer, Mongolian
+            if ((code >= 0x0900 && code <= 0x109F)
+                || (code >= 0x1780 && code <= 0x18AF)) {
+                return true
+            }
+        }
+        return false
+    }
+
+    function _isCombiningOrExtend(unit) {
+        if (unit.length === 1) {
+            var code = unit.charCodeAt(0)
+            return (code >= 0x0300 && code <= 0x036F)
+                || (code >= 0x1AB0 && code <= 0x1AFF)
+                || (code >= 0x1DC0 && code <= 0x1DFF)
+                || (code >= 0x20D0 && code <= 0x20FF)
+                || code === 0x20E3
+                || (code >= 0xFE00 && code <= 0xFE0F)
+                || (code >= 0xFE20 && code <= 0xFE2F)
+        }
+        if (unit.length === 2) {
+            var hi = unit.charCodeAt(0)
+            var lo = unit.charCodeAt(1)
+            // Emoji skin-tone modifiers (U+1F3FB..U+1F3FF)
+            if (hi === 0xD83C && lo >= 0xDFFB && lo <= 0xDFFF)
+                return true
+            // Variation selectors supplement (U+E0100..U+E01EF)
+            if (hi === 0xDB40 && lo >= 0xDD00 && lo <= 0xDDEF)
+                return true
+        }
+        return false
+    }
+
+    function _isRegionalIndicator(unit) {
+        return unit.length === 2 && unit.charCodeAt(0) === 0xD83C
+            && unit.charCodeAt(1) >= 0xDDE6 && unit.charCodeAt(1) <= 0xDDFF
     }
 
     function _splitCodePoints(str) {
-        var out = []
+        var raw = []
         for (var i = 0; i < str.length; ++i) {
             var code = str.charCodeAt(i)
-            var unit = ""
             if (code >= 0xD800 && code <= 0xDBFF && i + 1 < str.length) {
                 var low = str.charCodeAt(i + 1)
                 if (low >= 0xDC00 && low <= 0xDFFF) {
-                    unit = str.slice(i, i + 2)
+                    raw.push(str.slice(i, i + 2))
                     ++i
-                } else {
-                    unit = str.charAt(i)
+                    continue
                 }
-            } else {
-                unit = str.charAt(i)
             }
-            if (out.length > 0 && unit.length === 1 && _isCombiningCode(unit.charCodeAt(0)))
-                out[out.length - 1] += unit
-            else
-                out.push(unit)
+            raw.push(str.charAt(i))
+        }
+        var out = []
+        var riCount = 0
+        for (var j = 0; j < raw.length; ++j) {
+            var u = raw[j]
+            if (out.length > 0 && u === "\u200D") {
+                // Join ZWJ and the following code point into the active grapheme cluster
+                out[out.length - 1] += u
+                if (j + 1 < raw.length) {
+                    ++j
+                    out[out.length - 1] += raw[j]
+                }
+                riCount = 0
+                continue
+            }
+            if (out.length > 0 && _isCombiningOrExtend(u)) {
+                out[out.length - 1] += u
+                continue
+            }
+            if (_isRegionalIndicator(u)) {
+                if (riCount === 1 && out.length > 0) {
+                    out[out.length - 1] += u
+                    riCount = 0
+                } else {
+                    out.push(u)
+                    riCount = 1
+                }
+                continue
+            }
+            riCount = 0
+            out.push(u)
         }
         return out
     }
@@ -142,8 +224,25 @@ Item {
     Accessible.role: Accessible.StaticText
     Accessible.name: displayText
 
-    implicitWidth: _useTokenFlow ? tokenFlow.implicitWidth : baseText.implicitWidth
-    implicitHeight: _useTokenFlow ? tokenFlow.implicitHeight : baseText.implicitHeight
+    readonly property real _unwrappedTokenWidth: {
+        if (!_useTokenFlow)
+            return 0
+        var count = tokenRepeater.count
+        var sum = 0
+        for (var i = 0; i < count; ++i) {
+            var item = tokenRepeater.itemAt(i)
+            if (item)
+                sum += item.implicitWidth
+        }
+        return Math.ceil(sum)
+    }
+
+    implicitWidth: _useTokenFlow
+        ? Math.max(Math.ceil(baseText.implicitWidth), _unwrappedTokenWidth)
+        : Math.ceil(baseText.implicitWidth)
+    implicitHeight: _useTokenFlow
+        ? Math.max(tokenFlow.implicitHeight, baseText.implicitHeight)
+        : baseText.implicitHeight
 
     SpringDynamics {
         id: numericSpring
@@ -338,10 +437,11 @@ Item {
     Flow {
         id: tokenFlow
         visible: root._useTokenFlow
-        width: root.width > 0 ? root.width : implicitWidth
+        width: root.width > 0 ? root.width : root.implicitWidth
         spacing: 0
 
         Repeater {
+            id: tokenRepeater
             model: root._tokens
 
             delegate: Text {
