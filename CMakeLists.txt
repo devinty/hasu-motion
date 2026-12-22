@@ -34,6 +34,29 @@ set(HASU_MOTION_QML_FILES
     NavigationHost
     ProgressTrack
     SegmentedControl
+    PanelHeader
+    SectionHeader
+    AdaptiveSplit
+    AdaptiveGrid
+    AdaptiveToolbar
+    ChoiceCard
+    SelectableRow
+    ExpressiveField
+    SearchField
+    ExpressiveTextArea
+    FilterChip
+    NavigationRail
+    TabStrip
+    BreadcrumbBar
+    MotionDialog
+    InlineMessage
+    NotificationStack
+    MetricDisplay
+    ProgressRing
+    SegmentedRing
+    DistributionBar
+    BarSeries
+    Sparkline
 )
 
 set_source_files_properties(src/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
@@ -58,6 +81,11 @@ if(PROJECT_IS_TOP_LEVEL)
     qt_add_resources(hasu-gallery gallery PREFIX "/" BASE gallery FILES
         gallery/Main.qml
         gallery/pages/OverviewPage.qml
+        gallery/pages/FoundationsPage.qml
+        gallery/pages/ControlsPage.qml
+        gallery/pages/StudioWorkspacePage.qml
+        gallery/pages/InsightsPage.qml
+        gallery/pages/WorkflowPage.qml
         gallery/pages/SpringsPage.qml
         gallery/pages/FeedbackPage.qml
         gallery/pages/MorphPage.qml

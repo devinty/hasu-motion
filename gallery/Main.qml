@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -5,35 +6,70 @@ import Hasu.Motion 1.0
 
 ApplicationWindow {
     id: win
-    width: 1120
-    height: 760
+    width: 1180
+    height: 780
     minimumWidth: 760
     minimumHeight: 540
     visible: true
     color: Theme.canvas
-    title: qsTr("Hasu Motion — Radical Expressive Gallery")
+    title: qsTr("Hasu Motion — Next-Gen Expressive Design System")
 
     property int currentPage: 0
+    property bool railCollapsed: false
 
     readonly property var pages: [
-        { title: qsTr("Overview"), subtitle: qsTr("Tokens, surfaces & mark"), source: "qrc:/pages/OverviewPage.qml" },
-        { title: qsTr("Workspace"), subtitle: qsTr("Complete desktop console"), source: "qrc:/pages/WorkspacePage.qml" },
-        { title: qsTr("Navigation"), subtitle: qsTr("Tabs, theme & settings flow"), source: "qrc:/pages/NavigationDemoPage.qml" },
-        { title: qsTr("Springs"), subtitle: qsTr("Presets & interruptibility"), source: "qrc:/pages/SpringsPage.qml" },
-        { title: qsTr("Feedback"), subtitle: qsTr("Hover, press, focus & magnetic"), source: "qrc:/pages/FeedbackPage.qml" },
-        { title: qsTr("Morph & Hero"), subtitle: qsTr("ContainerTransform & SharedElement"), source: "qrc:/pages/MorphPage.qml" },
-        { title: qsTr("Choreography"), subtitle: qsTr("Reveal & StaggerGroup"), source: "qrc:/pages/ChoreographyPage.qml" },
-        { title: qsTr("Typography"), subtitle: qsTr("ExpressiveText & counters"), source: "qrc:/pages/TypographyPage.qml" },
-        { title: qsTr("Shaders"), subtitle: qsTr("GLSL effects & software fallback"), source: "qrc:/pages/ShadersPage.qml" },
-        { title: qsTr("Gestures"), subtitle: qsTr("GestureCard & ElasticSheet"), source: "qrc:/pages/GesturesPage.qml" },
-        { title: qsTr("Layouts"), subtitle: qsTr("Adaptive unequal Surfaces"), source: "qrc:/pages/LayoutsPage.qml" }
+        { id: "overview", group: qsTr("Foundations"), icon: "◆", title: qsTr("Overview"), subtitle: qsTr("Tokens, surfaces & mark"), source: "qrc:/pages/OverviewPage.qml" },
+        { id: "foundations", group: qsTr("Foundations"), icon: "◈", title: qsTr("Foundations"), subtitle: qsTr("Profiles, density & type"), source: "qrc:/pages/FoundationsPage.qml" },
+        { id: "controls", group: qsTr("Controls"), icon: "▣", title: qsTr("Controls"), subtitle: qsTr("Inputs, chips, dialogs & cards"), source: "qrc:/pages/ControlsPage.qml" },
+        { id: "studio", group: qsTr("Demos"), icon: "⊞", title: qsTr("Studio App"), subtitle: qsTr("Master-detail workspace"), source: "qrc:/pages/StudioWorkspacePage.qml" },
+        { id: "insights", group: qsTr("Demos"), icon: "◔", title: qsTr("Insights"), subtitle: qsTr("Visualization dashboard"), source: "qrc:/pages/InsightsPage.qml" },
+        { id: "workflow", group: qsTr("Demos"), icon: "▷", title: qsTr("Workflow"), subtitle: qsTr("Multi-step configuration"), source: "qrc:/pages/WorkflowPage.qml" },
+        { id: "workspace", group: qsTr("Legacy"), icon: "▦", title: qsTr("Workspace"), subtitle: qsTr("Original console demo"), source: "qrc:/pages/WorkspacePage.qml" },
+        { id: "navigation", group: qsTr("Legacy"), icon: "⇄", title: qsTr("Navigation"), subtitle: qsTr("Tabs, theme & settings"), source: "qrc:/pages/NavigationDemoPage.qml" },
+        { id: "springs", group: qsTr("Motion"), icon: "∿", title: qsTr("Springs"), subtitle: qsTr("Presets & interruptibility"), source: "qrc:/pages/SpringsPage.qml" },
+        { id: "feedback", group: qsTr("Motion"), icon: "◎", title: qsTr("Feedback"), subtitle: qsTr("Hover, press & focus"), source: "qrc:/pages/FeedbackPage.qml" },
+        { id: "morph", group: qsTr("Motion"), icon: "⬡", title: qsTr("Morph & Hero"), subtitle: qsTr("Container & SharedElement"), source: "qrc:/pages/MorphPage.qml" },
+        { id: "choreography", group: qsTr("Motion"), icon: "▤", title: qsTr("Choreography"), subtitle: qsTr("Reveal & StaggerGroup"), source: "qrc:/pages/ChoreographyPage.qml" },
+        { id: "typography", group: qsTr("Rendering"), icon: "Aa", title: qsTr("Typography"), subtitle: qsTr("ExpressiveText & bidi"), source: "qrc:/pages/TypographyPage.qml" },
+        { id: "shaders", group: qsTr("Rendering"), icon: "✦", title: qsTr("Shaders"), subtitle: qsTr("GLSL & software fallback"), source: "qrc:/pages/ShadersPage.qml" },
+        { id: "gestures", group: qsTr("Interaction"), icon: "⇆", title: qsTr("Gestures"), subtitle: qsTr("GestureCard & ElasticSheet"), source: "qrc:/pages/GesturesPage.qml" },
+        { id: "layouts", group: qsTr("Interaction"), icon: "◫", title: qsTr("Layouts"), subtitle: qsTr("Adaptive unequal Surfaces"), source: "qrc:/pages/LayoutsPage.qml" }
     ]
 
     readonly property bool shaderSupported: rendererProbe.shaderSupported
+    readonly property string rendererLabel: rendererProbe.rendererLabel
 
     Behavior on color {
         enabled: Theme.motionEnabled
         ColorAnimation { duration: Theme.scaledDuration(220) }
+    }
+
+    // Probe GraphicsInfo on a scene-graph Item (not ApplicationWindow) for accurate API reporting.
+    Item {
+        id: rendererProbe
+        visible: false
+        readonly property bool shaderSupported: GraphicsInfo.api !== GraphicsInfo.Software
+            && GraphicsInfo.api !== GraphicsInfo.Null
+            && GraphicsInfo.api !== GraphicsInfo.NullRhi
+            && GraphicsInfo.api !== GraphicsInfo.Unknown
+        readonly property string rendererLabel: {
+            switch (GraphicsInfo.api) {
+            case GraphicsInfo.OpenGL:
+                return qsTr("OpenGL RHI")
+            case GraphicsInfo.Vulkan:
+                return qsTr("Vulkan RHI")
+            case GraphicsInfo.Direct3D11:
+                return qsTr("D3D11 RHI")
+            case GraphicsInfo.Direct3D12:
+                return qsTr("D3D12 RHI")
+            case GraphicsInfo.Metal:
+                return qsTr("Metal RHI")
+            case GraphicsInfo.Software:
+                return qsTr("Software Fallback")
+            default:
+                return qsTr("Unknown Renderer")
+            }
+        }
     }
 
     RowLayout {
@@ -41,52 +77,42 @@ ApplicationWindow {
         anchors.margins: Theme.spaceMd
         spacing: Theme.spaceMd
 
-        // Probe GraphicsInfo on a scene-graph Item (not ApplicationWindow) for accurate API reporting.
-        Item {
-            id: rendererProbe
-            visible: false
-            readonly property bool shaderSupported: GraphicsInfo.api !== GraphicsInfo.Software
-                && GraphicsInfo.api !== GraphicsInfo.Null
-                && GraphicsInfo.api !== GraphicsInfo.NullRhi
-                && GraphicsInfo.api !== GraphicsInfo.Unknown
-        }
-
-        // Navigation & global motion controls rail
-        Surface {
-            Layout.preferredWidth: 272
+        NavigationRail {
+            id: rail
             Layout.fillHeight: true
-            tone: "subtle"
-            outlined: true
-            padding: Theme.spaceMd
+            model: win.pages
+            currentIndex: win.currentPage
+            collapsed: win.railCollapsed
+            expandedWidth: 268
+            collapsedWidth: 72
+            onActivated: function(idx) { win.currentPage = idx }
 
-            ColumnLayout {
-                anchors.fill: parent
-                spacing: Theme.spaceMd
-
+            headerData: [
                 RowLayout {
-                    Layout.fillWidth: true
+                    width: parent.width
                     spacing: Theme.spaceSm
 
                     Item {
-                        Layout.preferredWidth: 44
-                        Layout.preferredHeight: 44
+                        Layout.preferredWidth: 40
+                        Layout.preferredHeight: 40
                         AuroraGlow {
                             anchors.centerIn: parent
-                            width: 56
-                            height: 56
+                            width: 48
+                            height: 48
                             pulse: false
-                            intensity: 0.42
+                            intensity: Theme.ambientEffectsEnabled ? 0.36 : 0.0
                         }
                         BrandMark {
                             anchors.centerIn: parent
-                            size: 28
+                            size: 26
                             breathing: false
                         }
                     }
 
                     ColumnLayout {
+                        visible: !win.railCollapsed
                         Layout.fillWidth: true
-                        spacing: 2
+                        spacing: 1
                         Label {
                             text: qsTr("Hasu Motion")
                             color: Theme.ink
@@ -99,197 +125,130 @@ ApplicationWindow {
                             font.pixelSize: Theme.captionSize
                         }
                     }
-                }
 
-                // Navigation list
-                ScrollView {
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    clip: true
-
-                    ColumnLayout {
-                        width: parent.width
-                        spacing: 6
-
-                        Repeater {
-                            model: win.pages
-                            delegate: Rectangle {
-                                id: navItem
-                                required property var modelData
-                                required property int index
-                                readonly property bool selected: win.currentPage === index
-
-                                Layout.fillWidth: true
-                                height: 50
-                                radius: selected ? Theme.cornerMedium : Theme.cornerSmall
-                                color: selected ? Theme.accentSoft : (navHover.hovered ? Theme.surface : "transparent")
-                                border.width: navBtn.visualFocus ? 2 : (selected ? 1 : 0)
-                                border.color: navBtn.visualFocus ? Theme.accent : Theme.outline
-
-                                Behavior on color {
-                                    enabled: Theme.motionEnabled
-                                    ColorAnimation { duration: Theme.scaledDuration(140) }
-                                }
-                                Behavior on radius {
-                                    enabled: Theme.motionEnabled
-                                    Spring { preset: "snappy" }
-                                }
-
-                                AbstractButton {
-                                    id: navBtn
-                                    anchors.fill: parent
-                                    Accessible.name: navItem.modelData.title
-                                    onClicked: win.currentPage = navItem.index
-                                }
-
-                                HoverHandler { id: navHover }
-
-                                RowLayout {
-                                    anchors.fill: parent
-                                    anchors.leftMargin: 12
-                                    anchors.rightMargin: 12
-                                    spacing: 10
-
-                                    Item {
-                                        Layout.preferredWidth: 8
-                                        Layout.preferredHeight: 22
-                                        Rectangle {
-                                            width: 8
-                                            height: navItem.selected ? 22 : 8
-                                            anchors.centerIn: parent
-                                            radius: 4
-                                            color: navItem.selected ? Theme.accent : Theme.outlineStrong
-                                            Behavior on height {
-                                                enabled: Theme.motionEnabled
-                                                Spring { preset: "bouncy" }
-                                            }
-                                        }
-                                    }
-
-                                    ColumnLayout {
-                                        Layout.fillWidth: true
-                                        spacing: 1
-                                        Label {
-                                            text: navItem.modelData.title
-                                            color: navItem.selected ? Theme.ink : Theme.inkMuted
-                                            font.pixelSize: Theme.bodySize
-                                            font.bold: navItem.selected
-                                        }
-                                        Label {
-                                            text: navItem.modelData.subtitle
-                                            color: Theme.inkMuted
-                                            font.pixelSize: Theme.captionSize - 1
-                                            elide: Text.ElideRight
-                                            Layout.fillWidth: true
-                                        }
-                                    }
-                                }
-                            }
+                    AbstractButton {
+                        visible: !win.railCollapsed
+                        implicitWidth: 28
+                        implicitHeight: 28
+                        Accessible.name: qsTr("Collapse sidebar")
+                        onClicked: win.railCollapsed = true
+                        background: Rectangle {
+                            radius: 8
+                            color: parent.hovered ? Theme.hoverLayer : "transparent"
                         }
-                    }
-                }
-
-                // Global controls panel
-                Surface {
-                    Layout.fillWidth: true
-                    tone: "default"
-                    outlined: true
-                    cornerRadius: Theme.cornerMedium
-                    padding: Theme.spaceMd
-
-                    ColumnLayout {
-                        anchors.fill: parent
-                        spacing: Theme.spaceSm
-
-                        RowLayout {
-                            Layout.fillWidth: true
-                            Label {
-                                text: qsTr("Dark theme")
-                                color: Theme.ink
-                                font.pixelSize: Theme.labelSize
-                                Layout.fillWidth: true
-                            }
-                            TogglePill {
-                                checked: Theme.dark
-                                onToggled: Theme.dark = checked
-                            }
-                        }
-
-                        RowLayout {
-                            Layout.fillWidth: true
-                            Label {
-                                text: qsTr("Reduce motion")
-                                color: Theme.ink
-                                font.pixelSize: Theme.labelSize
-                                Layout.fillWidth: true
-                            }
-                            TogglePill {
-                                checked: Theme.reducedMotion
-                                onToggled: Theme.reducedMotion = checked
-                            }
-                        }
-
-                        Label {
-                            text: qsTr("Intensity: %1x").arg(Theme.effectiveIntensity.toFixed(2))
+                        contentItem: Label {
+                            text: "‹"
                             color: Theme.inkMuted
-                            font.pixelSize: Theme.captionSize
+                            font.pixelSize: 18
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
                         }
+                    }
+                }
+            ]
 
-                        RowLayout {
-                            Layout.fillWidth: true
-                            spacing: 4
-                            Repeater {
-                                model: [
-                                    { label: "0", val: 0.0 },
-                                    { label: "0.5", val: 0.5 },
-                                    { label: "1.0", val: 1.0 },
-                                    { label: "1.4", val: 1.4 }
-                                ]
-                                delegate: Rectangle {
-                                    required property var modelData
-                                    readonly property bool active: Math.abs(Theme.motionIntensity - modelData.val) < 0.05
+            footerData: [
+                ColumnLayout {
+                    width: parent.width
+                    spacing: Theme.spaceXs
+
+                    Action {
+                        visible: win.railCollapsed
+                        Layout.alignment: Qt.AlignHCenter
+                        variant: "icon"
+                        iconText: "›"
+                        Accessible.name: qsTr("Expand sidebar")
+                        onClicked: win.railCollapsed = false
+                    }
+
+                    Surface {
+                        visible: !win.railCollapsed
+                        Layout.fillWidth: true
+                        tone: "default"
+                        outlined: true
+                        cornerRadius: Theme.cornerMd
+                        padding: Theme.spaceSmMd
+
+                        ColumnLayout {
+                            anchors.fill: parent
+                            spacing: 6
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Label {
+                                    text: qsTr("Dark theme")
+                                    color: Theme.ink
+                                    font.pixelSize: Theme.labelSize
                                     Layout.fillWidth: true
-                                    height: 28
-                                    radius: Theme.cornerSmall
-                                    color: active ? Theme.accent : Theme.surfaceHigh
-                                    Label {
-                                        anchors.centerIn: parent
-                                        text: modelData.label
-                                        color: active ? Theme.onAccent : Theme.ink
-                                        font.pixelSize: Theme.captionSize
-                                        font.bold: active
-                                    }
-                                    TapHandler {
-                                        onTapped: {
-                                            Theme.reducedMotion = false
-                                            Theme.motionIntensity = modelData.val
+                                }
+                                TogglePill {
+                                    checked: Theme.dark
+                                    onToggled: Theme.dark = checked
+                                }
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Label {
+                                    text: qsTr("Reduce motion")
+                                    color: Theme.ink
+                                    font.pixelSize: Theme.labelSize
+                                    Layout.fillWidth: true
+                                }
+                                TogglePill {
+                                    checked: Theme.reducedMotion
+                                    onToggled: Theme.reducedMotion = checked
+                                }
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 4
+                                Repeater {
+                                    model: ["aurora", "studio", "highContrast"]
+                                    delegate: Rectangle {
+                                        required property string modelData
+                                        readonly property bool active: Theme.profile === modelData
+                                        Layout.fillWidth: true
+                                        height: 24
+                                        radius: Theme.cornerXs
+                                        color: active ? Theme.accent : Theme.surfaceHigh
+                                        Label {
+                                            anchors.centerIn: parent
+                                            text: modelData === "highContrast" ? "HC" : (modelData === "aurora" ? "Aurora" : "Studio")
+                                            color: active ? Theme.onAccent : Theme.ink
+                                            font.pixelSize: Theme.captionSize - 1
+                                            font.bold: active
+                                        }
+                                        TapHandler {
+                                            onTapped: Theme.profile = modelData
                                         }
                                     }
                                 }
                             }
-                        }
 
-                        Rectangle {
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: 28
-                            radius: Theme.cornerSmall
-                            color: Theme.surfaceSubtle
-                            border.width: 1
-                            border.color: Theme.outline
-                            Label {
-                                anchors.centerIn: parent
-                                text: win.shaderSupported ? qsTr("Renderer: GPU RHI Shaders") : qsTr("Renderer: Software Fallback")
-                                color: win.shaderSupported ? Theme.success : Theme.accentSecondary
-                                font.pixelSize: Theme.captionSize - 1
-                                font.bold: true
+                            Rectangle {
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: 26
+                                radius: Theme.cornerXs
+                                color: Theme.surfaceSubtle
+                                border.width: 1
+                                border.color: Theme.outline
+                                Label {
+                                    anchors.centerIn: parent
+                                    text: win.rendererLabel + " • " + win.width + "×" + win.height
+                                    color: win.shaderSupported ? Theme.success : Theme.accentSecondary
+                                    font.pixelSize: Theme.captionSize - 1
+                                    font.bold: true
+                                }
                             }
                         }
                     }
                 }
-            }
+            ]
         }
 
-        // Active page host
+        // Active page host + compact developer diagnostics strip
         Surface {
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -298,21 +257,72 @@ ApplicationWindow {
             padding: 0
             clip: true
 
-            ScrollView {
+            ColumnLayout {
                 anchors.fill: parent
-                contentWidth: availableWidth
-                clip: true
+                spacing: 0
 
-                NavigationHost {
-                    width: parent.width
-                    implicitHeight: pageLoader.implicitHeight
-                    transitionKey: win.currentPage
-                    slideDistance: 16
+                ScrollView {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    contentWidth: availableWidth
+                    clip: true
 
-                    Loader {
-                        id: pageLoader
+                    NavigationHost {
                         width: parent.width
-                        source: win.pages[win.currentPage].source
+                        implicitHeight: pageLoader.implicitHeight
+                        transitionKey: win.currentPage
+                        slideDistance: 16
+
+                        Loader {
+                            id: pageLoader
+                            width: parent.width
+                            source: win.pages[win.currentPage].source
+                        }
+                    }
+                }
+
+                // Developer diagnostics footer bar
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 28
+                    color: Theme.surfaceSubtle
+                    Rectangle {
+                        anchors.top: parent.top
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        height: 1
+                        color: Theme.divider
+                    }
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: Theme.spaceMd
+                        anchors.rightMargin: Theme.spaceMd
+                        spacing: Theme.spaceMd
+
+                        Label {
+                            text: qsTr("profile: %1  |  scheme: %2  |  density: %3  |  font: %4%  |  motion: %5")
+                                .arg(Theme.profile)
+                                .arg(Theme.dark ? "dark" : "light")
+                                .arg(Theme.density)
+                                .arg(Math.round(Theme.safeFontScale * 100))
+                                .arg(Theme.motionEnabled ? (Theme.effectiveIntensity.toFixed(1) + "x") : "reduced")
+                            color: Theme.inkSupporting
+                            font.pixelSize: Theme.captionSize - 1
+                            font.family: Theme.monoFontFamily
+                            elide: Text.ElideRight
+                            Layout.fillWidth: true
+                        }
+
+                        Label {
+                            text: qsTr("%1 • %2×%3 @ %4x")
+                                .arg(win.rendererLabel)
+                                .arg(win.width)
+                                .arg(win.height)
+                                .arg(win.screen ? win.screen.devicePixelRatio.toFixed(2) : "1.00")
+                            color: Theme.inkSupporting
+                            font.pixelSize: Theme.captionSize - 1
+                            font.family: Theme.monoFontFamily
+                        }
                     }
                 }
             }
