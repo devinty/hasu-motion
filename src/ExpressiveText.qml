@@ -16,6 +16,9 @@ Item {
     property string prefix: ""
     property string suffix: ""
     property int staggerMs: 36
+    property int maxAnimatedTokens: 64
+    property bool tabularNums: false
+    property bool selectable: false
     property int horizontalAlignment: Text.AlignLeft
     property int wrapMode: Text.WordWrap
     property alias font: baseText.font
@@ -37,23 +40,54 @@ Item {
 
     readonly property int _rolePixelSize: {
         switch (role) {
+        case "displayLarge":
+            return Theme.displayLargeSize
+        case "displayMedium":
+            return Theme.displayMediumSize
+        case "displaySmall":
+            return Theme.displaySmallSize
         case "display":
             return Theme.displaySize
+        case "headlineLarge":
+            return Theme.headlineLargeSize
+        case "headlineMedium":
+            return Theme.headlineMediumSize
         case "headline":
             return Theme.headlineSize
+        case "headlineSmall":
+            return Theme.headlineSmallSize
+        case "titleLarge":
+            return Theme.titleLargeSize
         case "title":
             return Theme.titleSize
+        case "titleMedium":
+            return Theme.titleMediumSize
+        case "titleSmall":
+            return Theme.titleSmallSize
+        case "bodyLarge":
+            return Theme.bodyLargeSize
+        case "bodySmall":
+            return Theme.bodySmallSize
+        case "labelLarge":
+            return Theme.labelLargeSize
+        case "labelMedium":
         case "label":
             return Theme.labelSize
         case "caption":
             return Theme.captionSize
+        case "mono":
+            return Theme.monoSize
+        case "bodyMedium":
         case "body":
         default:
             return Theme.bodySize
         }
     }
 
-    readonly property bool _roleBold: role === "display" || role === "headline" || role === "title" || role === "label"
+    readonly property bool _roleBold: role === "display" || role === "displayLarge" || role === "displayMedium"
+        || role === "displaySmall" || role === "headline" || role === "headlineLarge" || role === "headlineMedium"
+        || role === "headlineSmall" || role === "title" || role === "titleLarge" || role === "titleMedium"
+        || role === "titleSmall" || role === "label" || role === "labelLarge" || role === "labelMedium"
     readonly property real _targetTracking: emphasized && Theme.motionEnabled ? 1.6 * Theme.effectiveIntensity : 0.0
     property real _tracking: _targetTracking
 
@@ -68,9 +102,21 @@ Item {
         ? (prefix + _clampedNumericValue.toFixed(_safeDecimals) + suffix)
         : text
 
+    readonly property int _safeMaxTokens: isFinite(maxAnimatedTokens) ? Math.max(0, Math.floor(maxAnimatedTokens)) : 64
+    readonly property bool _exceedsTokenLimit: {
+        if (numeric || (mode !== "words" && mode !== "chars"))
+            return false
+        if (_safeMaxTokens <= 0)
+            return true
+        if (mode === "chars")
+            return text.length > _safeMaxTokens * 2 // fast pre-check before splitting
+        return text.length > _safeMaxTokens * 12
+    }
     readonly property bool _requiresNativeWholeText: {
         if (numeric || (mode !== "words" && mode !== "chars"))
             return false
+        if (selectable || _exceedsTokenLimit)
+            return true
         if (_hasBidiOrRtl(text))
             return true
         if (mode === "chars" && _hasComplexShaping(text))
@@ -375,6 +421,23 @@ Item {
     }
 
     // Simple, numeric, and reduced-motion primary text (also serves as font metrics host)
+    TextEdit {
+        id: selectableHost
+        visible: root.selectable && !root._useTokenFlow && !root._useMorph
+        width: root.width > 0 ? root.width : baseText.implicitWidth
+        height: baseText.implicitHeight
+        readOnly: true
+        selectByMouse: true
+        text: root.displayText
+        color: root.color
+        horizontalAlignment: root.horizontalAlignment
+        wrapMode: root.wrapMode
+        font: baseText.font
+        selectionColor: Theme.accentSoft
+        selectedTextColor: Theme.ink
+        activeFocusOnTab: root.selectable
+    }
+
     Text {
         id: baseText
         width: root.width > 0 ? root.width : implicitWidth
@@ -384,9 +447,11 @@ Item {
         wrapMode: root.wrapMode
         font.pixelSize: root._rolePixelSize
         font.bold: root._roleBold
+        font.family: root.role === "mono" ? Theme.monoFontFamily : ""
         font.letterSpacing: root._tracking
+        font.features: root.tabularNums ? ({ "tnum": 1 }) : ({})
 
-        visible: !root._useTokenFlow && !root._useMorph
+        visible: !root.selectable && !root._useTokenFlow && !root._useMorph
         opacity: Theme.motionEnabled ? Math.max(0.0, Math.min(1.0, root._simpleProgress)) : (root.revealed ? 1.0 : 0.0)
         scale: Theme.motionEnabled ? (0.94 + 0.06 * root._simpleProgress) : 1.0
         transform: Translate {

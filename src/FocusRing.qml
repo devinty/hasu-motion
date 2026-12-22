@@ -5,7 +5,7 @@ Item {
 
     property Item target: parent
     property bool active: target
-        ? (("visualFocus" in target) ? Boolean(target["visualFocus"]) : target.activeFocus)
+        ? (("visualFocus" in target) ? Boolean(target["visualFocus"]) : target.activeFocus) // qmllint disable missing-property
         : false
     property real radius: Theme.cornerMedium
     property color color: Theme.accent

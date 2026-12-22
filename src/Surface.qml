@@ -3,7 +3,7 @@ import QtQuick.Controls
 
 Pane {
     id: control
-    property string tone: "default" // "default" | "subtle" | "elevated" | "high" | "accent"
+    property string tone: "default" // "default" | "subtle" | "elevated" | "high" | "accent" | "recessed" | "selected" | "floating" | "modal" | "navigation"
     property int elevation: 0
     property bool outlined: false
     property real cornerRadius: Theme.corner
@@ -18,7 +18,16 @@ Pane {
         case "high":
             return Theme.surfaceHigh
         case "accent":
+        case "selected":
             return Theme.accentSoft
+        case "recessed":
+            return Theme.surfaceRecessed
+        case "floating":
+            return Theme.surfaceFloating
+        case "modal":
+            return Theme.surfaceModal
+        case "navigation":
+            return Theme.surfaceNavigation
         case "default":
         default:
             return Theme.surface
