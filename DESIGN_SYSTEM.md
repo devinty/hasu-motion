@@ -79,11 +79,18 @@ Always pair color with readable text, dot/border structure, or icon so states re
 
 ## 5. Manual Physical GPU Validation Checklist
 
-Offscreen software testing verifies builds, layout geometry, accessibility wiring, shader compilation, and software fallbacks. On physical GPU hardware (e.g., Hyprland / AMD Radeon Renoir / OpenGL 4.6, Vulkan, Metal, D3D11), manually verify:
+Offscreen software testing verifies builds, layout geometry, accessibility wiring, shader compilation, external consumer integration, ASan/UBSan/LSan, and software fallbacks. On physical GPU hardware (**Hyprland / Wayland**, **AMD Radeon Renoir**, **OpenGL RHI**), manually verify:
 
-1. `LiquidBackdrop` and `ShimmerEffect` corners appear smoothly anti-aliased with no sharp square corner bleed.
-2. `gallery/Main.qml` sidebar badge reports `Renderer: GPU RHI Shaders` and `ShadersPage` reports `aurora.frag.qsb`, `glow.frag.qsb`, `sheen.frag.qsb`.
-3. Dark ↔ Light transitions on `WorkspacePage` and `NavigationDemoPage` show crisp `#30123d` / `#ffffff` text on accent buttons and zero banding in `LiquidBackdrop`.
-4. `ProgressTrack` renders clearly on both dark and light KPI cards with smooth zero-overshoot fills.
-5. VSync frame pacing and trackpad/touch flick feel on `SpringsPage`, `MorphPage`, and `GesturesPage` across high-DPI fractional scaling (`1.25x`, `1.5x`, `2.0x`).
-6. Toggling `Reduce motion` mid-animation immediately halts springs, shimmers, and fades without leaving stuck controls or broken bindings.
+1. `LiquidBackdrop` and `ShimmerEffect` corners appear smoothly anti-aliased with no sharp square corner bleed, and wide banners show balanced aurora lobes.
+2. `AuroraGlow` fades smoothly to zero opacity at all four quad edges with no visible square clipping seam.
+3. `gallery/Main.qml` sidebar badge reports `Renderer: GPU RHI Shaders` and `ShadersPage` reports `aurora.frag.qsb`, `glow.frag.qsb`, `sheen.frag.qsb`.
+4. Dark ↔ Light transitions on `WorkspacePage` and `NavigationDemoPage` show crisp `#30123d` / `#ffffff` text on accent buttons and zero banding in `LiquidBackdrop`.
+5. `ProgressTrack` renders clearly on both dark and light KPI cards with smooth zero-overshoot fills.
+6. VSync frame pacing and mouse/trackpad/touch flick feel on `SpringsPage`, `MorphPage`, and `GesturesPage` across high-refresh displays and fractional scaling (`1.25x`, `1.5x`, `2.0x`).
+7. Toggling `Reduce motion` mid-animation immediately halts springs, shimmers, and fades without leaving stuck controls or broken bindings.
+8. Keyboard hover/focus ring visibility, resizing, and nested scrolling (`GestureCard` with `allowVertical: false` inside vertical `Flickable`).
+
+**Backend verification status**:
+- Software (`QT_QUICK_BACKEND=software`, `offscreen`): **Verified** (30/30 tests, gallery smoke + screenshots, external consumer).
+- OpenGL RHI (Hyprland / Wayland / AMD Renoir): **Pending manual hardware check**.
+- Vulkan, Metal, Direct3D 11 RHI: **Unverified** (offline `.qsb` shader targets SPIR-V 100, MSL 12, HLSL 50 compile cleanly).

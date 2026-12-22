@@ -14,7 +14,8 @@
 - Binding preservation across `Theme.reducedMotion` toggles, NaN/Infinity input guards, and idle-off shader/animation gating.
 - Lifecycle-safe `SharedElementScope` with immediate target-destruction cleanup, 64-entry LRU snapshot cap, and live target layout tracking.
 - Single-wave `ExpressiveText` driver eliminating per-token `Timer`/`Connections` allocations; interruptible `morph` mode.
-- Expanded regression test suite (14 tests), Debug/Release/sanitizer verification, and updated API/architecture/changelog docs.
+- Expanded regression test suite (30 tests), Debug/Release/ASan+UBSan/LSan verification, external `add_subdirectory` consumer build, and updated API/architecture/design-system/changelog docs.
+- Product-quality refinement: `TogglePill` exact `implicitWidth`/`leftPadding` fix, `SpringDynamics` Vieta overdamped stability, `SharedElementScope` mid-flight resize convergence & hidden-scope guard, `glow.frag` edge fade fix, `aurora.frag` aspect compensation, `GestureCard` dismissed-card Tab hygiene, and finite/non-negative guards across primitives.
 
 ## Remaining Before Final Stable Release
 - Validate `.qsb` shader rendering, VSync pacing, and touch/trackpad gestures visually on physical GPU hardware (OpenGL / Vulkan / Metal / D3D11 RHI).

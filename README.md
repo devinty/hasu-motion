@@ -20,7 +20,7 @@ Hasu Motion is a reusable desktop QML expressive design system (`Hasu.Motion 1.0
     # QML static check
     cmake --build build-debug --target hasu_motion_qmllint
 
-Requires Qt 6.8.2 with `Quick`, `QuickControls2`, `ShaderTools`, and matching QML runtime modules. Consumers link `Hasu::Motion`, statically register `Hasu_MotionPlugin`, and `import Hasu.Motion 1.0`.
+Requires Qt 6.8.2 with `Quick`, `QuickControls2`, `ShaderTools`, and matching QML runtime modules. Consumers integrate via `add_subdirectory(...)`, link `Hasu::Motion`, statically register `Hasu_MotionPlugin`, and `import Hasu.Motion 1.0`.
 
 Automated tests run headless under `QT_QPA_PLATFORM=offscreen` and `QT_QUICK_BACKEND=software`. Visual validation of live `.qsb` GLSL shaders, VSync frame pacing, high-DPI scaling, and touch/trackpad flick feel requires a physical GPU and display backend (OpenGL / Vulkan / Metal / D3D11).
 
