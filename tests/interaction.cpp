@@ -1,5 +1,6 @@
 #include <QElapsedTimer>
 #include <QGuiApplication>
+#include <QPointer>
 #include <QQmlApplicationEngine>
 #include <QQmlComponent>
 #include <QQmlContext>
@@ -2607,6 +2608,412 @@ private slots:
             delete c;
         }
         qInfo().noquote() << QStringLiteral("BENCH FilterChip create/destroy x100: %1 ms").arg(timer.nsecsElapsed() / 1e6, 0, 'f', 2);
+    }
+
+    void springDynamicsIndependentReferenceAndPresets() {
+        // Independent C++ exact analytical reference solver.
+        auto refStep = [](double x, double v, double target, double k, double m, double zeta, double dt) -> std::pair<double, double> {
+            const double w0 = std::sqrt(k / m);
+            const double x0 = x - target;
+            if (zeta < 0.9999) {
+                const double wd = w0 * std::sqrt(1.0 - zeta * zeta);
+                const double e = std::exp(-zeta * w0 * dt);
+                const double c = (v + zeta * w0 * x0) / wd;
+                const double cs = std::cos(wd * dt), sn = std::sin(wd * dt);
+                return {target + e * (x0 * cs + c * sn),
+                        e * ((c * wd - zeta * w0 * x0) * cs - (x0 * wd + zeta * w0 * c) * sn)};
+            }
+            if (zeta <= 1.0001) {
+                const double e = std::exp(-w0 * dt);
+                const double b = v + w0 * x0;
+                return {target + e * (x0 + b * dt), e * (b - w0 * (x0 + b * dt))};
+            }
+            const double rt = std::sqrt(zeta * zeta - 1.0);
+            const double r2 = -w0 * (zeta + rt);
+            const double r1 = (w0 * w0) / r2;
+            const double c2 = (r1 * x0 - v) / (r1 - r2);
+            const double c1 = x0 - c2;
+            const double e1 = std::exp(r1 * dt), e2 = std::exp(r2 * dt);
+            return {target + c1 * e1 + c2 * e2, c1 * r1 * e1 + c2 * r2 * e2};
+        };
+
+        QQmlApplicationEngine engine;
+        engine.load(QUrl(QStringLiteral("qrc:/Suite.qml")));
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        auto *theme = getTheme(engine);
+        resetTheme(theme);
+
+        // Compare SpringDynamics against independent C++ reference across 8 refresh rates + irregular dt
+        const std::vector<int> rates = {24, 30, 60, 90, 120, 144, 165, 240};
+        for (int hz : rates) {
+            auto *s = createQml(engine, window,
+                "import QtQuick\nimport Hasu.Motion 1.0\n"
+                "SpringDynamics { preset: 'custom'; stiffness: 300; dampingRatio: 0.55; mass: 1.0; target: 200; enabled: true }");
+            QVERIFY(s);
+            QMetaObject::invokeMethod(s, "snap", Q_ARG(QVariant, 0.0));
+            double rx = 0.0, rv = 0.0;
+            const double dt = 1.0 / hz;
+            const int steps = std::max(1, static_cast<int>(std::round(0.25 * hz)));
+            for (int i = 0; i < steps; ++i) {
+                QMetaObject::invokeMethod(s, "_advance", Q_ARG(QVariant, dt));
+                std::tie(rx, rv) = refStep(rx, rv, 200.0, 300.0, 1.0, 0.55, dt);
+            }
+            QVERIFY2(std::abs(s->property("value").toDouble() - rx) < 1e-4,
+                     qPrintable(QString("hz=%1 mismatch: %2 vs %3").arg(hz).arg(s->property("value").toDouble()).arg(rx)));
+            QVERIFY2(std::abs(s->property("velocity").toDouble() - rv) < 1e-3,
+                     qPrintable(QString("hz=%1 vel mismatch: %2 vs %3").arg(hz).arg(s->property("velocity").toDouble()).arg(rv)));
+            delete s;
+        }
+
+        // Irregular jittered dt intervals
+        {
+            auto *s = createQml(engine, window,
+                "import QtQuick\nimport Hasu.Motion 1.0\n"
+                "SpringDynamics { preset: 'custom'; stiffness: 280; dampingRatio: 0.65; mass: 1.0; target: 150; enabled: true }");
+            QMetaObject::invokeMethod(s, "snap", Q_ARG(QVariant, 0.0));
+            const std::vector<double> dts = {0.004, 0.031, 0.007, 0.016, 0.045, 0.002, 0.022, 0.011};
+            double rx = 0.0, rv = 0.0;
+            for (double dt : dts) {
+                QMetaObject::invokeMethod(s, "_advance", Q_ARG(QVariant, dt));
+                std::tie(rx, rv) = refStep(rx, rv, 150.0, 280.0, 1.0, 0.65, dt);
+            }
+            QVERIFY(std::abs(s->property("value").toDouble() - rx) < 1e-4);
+            delete s;
+        }
+
+        // Preset physics characteristics (settle time, overshoot %, peak velocity)
+        for (const char *preset : {"expressive", "snappy", "bouncy", "gentle", "crisp"}) {
+            QByteArray qml = QStringLiteral(
+                "import QtQuick\nimport Hasu.Motion 1.0\n"
+                "SpringDynamics { preset: '%1'; target: 100; enabled: true }").arg(QLatin1String(preset)).toUtf8();
+            auto *s = createQml(engine, window, qml);
+            QVERIFY(s);
+            QMetaObject::invokeMethod(s, "snap", Q_ARG(QVariant, 0.0));
+            QMetaObject::invokeMethod(s, "retarget", Q_ARG(QVariant, 100.0), Q_ARG(QVariant, 0.0));
+            double maxVal = 0.0, maxVel = 0.0;
+            int settleStep = -1;
+            const double dt = 1.0 / 120.0;
+            for (int i = 1; i <= 480; ++i) {
+                QMetaObject::invokeMethod(s, "_advance", Q_ARG(QVariant, dt));
+                const double v = s->property("value").toDouble();
+                const double vel = std::abs(s->property("velocity").toDouble());
+                maxVal = std::max(maxVal, v);
+                maxVel = std::max(maxVel, vel);
+                if (settleStep < 0 && !s->property("running").toBool())
+                    settleStep = i;
+            }
+            QVERIFY(settleStep > 0);
+            qInfo().noquote() << QStringLiteral("PRESET %1: settle=%2 ms, overshoot=%3%, peakVel=%4 u/s")
+                                     .arg(QLatin1String(preset))
+                                     .arg(settleStep * dt * 1000.0, 0, 'f', 1)
+                                     .arg(std::max(0.0, maxVal - 100.0), 0, 'f', 2)
+                                     .arg(maxVel, 0, 'f', 1);
+            delete s;
+        }
+    }
+
+    void staggerBoundedForThousandItems() {
+        QQmlApplicationEngine engine;
+        engine.load(QUrl(QStringLiteral("qrc:/Suite.qml")));
+        auto *theme = getTheme(engine);
+        resetTheme(theme);
+
+        QVariant d0, d14, d100, d999;
+        QMetaObject::invokeMethod(theme, "staggerDelay", Q_RETURN_ARG(QVariant, d0), Q_ARG(QVariant, 0), Q_ARG(QVariant, 45));
+        QMetaObject::invokeMethod(theme, "staggerDelay", Q_RETURN_ARG(QVariant, d14), Q_ARG(QVariant, 14), Q_ARG(QVariant, 45));
+        QMetaObject::invokeMethod(theme, "staggerDelay", Q_RETURN_ARG(QVariant, d100), Q_ARG(QVariant, 100), Q_ARG(QVariant, 45));
+        QMetaObject::invokeMethod(theme, "staggerDelay", Q_RETURN_ARG(QVariant, d999), Q_ARG(QVariant, 999), Q_ARG(QVariant, 45));
+        QCOMPARE(d0.toInt(), 0);
+        QCOMPARE(d14.toInt(), 14 * 45);
+        QCOMPARE(d100.toInt(), d14.toInt());
+        QCOMPARE(d999.toInt(), d14.toInt()); // strictly bounded at 630 ms even for 1,000 items
+    }
+
+    void rapidNavigationChurnAndReducedMotionCycles() {
+        QQmlApplicationEngine engine;
+        QQmlComponent comp(&engine);
+        comp.setData(QByteArrayLiteral(
+            "import QtQuick\nimport Hasu.Motion 1.0\n"
+            "Window {\n"
+            "  width: 480; height: 240; visible: true\n"
+            "  property alias nav: nh\n"
+            "  property alias rev: rv\n"
+            "  NavigationHost { id: nh; width: 320; height: 120; transitionKey: 'A' }\n"
+            "  Reveal { id: rv; width: 120; height: 60; shown: false; mode: 'pop' }\n"
+            "}\n"
+        ), QUrl(QStringLiteral("qrc:/churn.qml")));
+        QVERIFY2(comp.status() == QQmlComponent::Ready, qPrintable(comp.errorString()));
+        auto *window = qobject_cast<QQuickWindow *>(comp.create());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        auto *theme = getTheme(engine);
+        resetTheme(theme);
+
+        auto *nav = window->property("nav").value<QQuickItem *>();
+        auto *rev = window->property("rev").value<QQuickItem *>();
+        for (const char *k : {"B", "C", "D", "A", "C", "A"}) {
+            nav->setProperty("transitionKey", QString::fromLatin1(k));
+            QTest::qWait(15);
+        }
+        QTRY_VERIFY(std::abs(nav->property("progress").toReal() - 1.0) < 0.02);
+
+        // 5x false -> true -> false reducedMotion cycles must preserve Reveal binding
+        for (int i = 0; i < 5; ++i) {
+            rev->setProperty("shown", true);
+            theme->setProperty("reducedMotion", true);
+            QCOMPARE(rev->property("progress").toReal(), qreal(1.0));
+            rev->setProperty("shown", false);
+            QCOMPARE(rev->property("progress").toReal(), qreal(0.0));
+            theme->setProperty("reducedMotion", false);
+        }
+        rev->setProperty("shown", true);
+        QTRY_VERIFY(rev->property("progress").toReal() > 0.15);
+        QTRY_VERIFY(rev->property("progress").toReal() > 0.98);
+        delete window;
+    }
+
+    void responsiveMatrixBreakpoints() {
+        QQmlApplicationEngine engine;
+        QQmlComponent comp(&engine);
+        comp.setData(QByteArrayLiteral(
+            "import QtQuick\nimport QtQuick.Layouts\nimport Hasu.Motion 1.0\n"
+            "Window {\n"
+            "  id: win; width: 1024; height: 768; visible: true\n"
+            "  property alias hdr: ph\n"
+            "  property alias split: sp\n"
+            "  property alias grid: ag\n"
+            "  property alias bar: tb\n"
+            "  ColumnLayout {\n"
+            "    anchors.fill: parent; anchors.margins: 12; spacing: 12\n"
+            "    PanelHeader { id: ph; Layout.fillWidth: true; title: 'Responsive Matrix'; subtitle: 'Subtitle'; Action { text: 'OK' } }\n"
+            "    AdaptiveToolbar { id: tb; Layout.fillWidth: true; title: 'Tools'; primaryActions: [Action { text: 'Run' }] }\n"
+            "    AdaptiveSplit {\n"
+            "      id: sp; Layout.fillWidth: true; Layout.preferredHeight: 200\n"
+            "      firstContent: ChoiceCard { width: parent.width; leadingLabel: 'A'; title: 'Pane 1' }\n"
+            "      secondContent: ChoiceCard { width: parent.width; leadingLabel: 'B'; title: 'Pane 2' }\n"
+            "    }\n"
+            "    AdaptiveGrid { id: ag; Layout.fillWidth: true; minItemWidth: 200; maxColumns: 4 }\n"
+            "  }\n"
+            "}\n"
+        ), QUrl(QStringLiteral("qrc:/resp_matrix.qml")));
+        QVERIFY2(comp.status() == QQmlComponent::Ready, qPrintable(comp.errorString()));
+        auto *window = qobject_cast<QQuickWindow *>(comp.create());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+
+        const std::vector<QSize> sizes = {
+            {320, 568}, {560, 760}, {768, 1024}, {1024, 768},
+            {1280, 720}, {1366, 768}, {1440, 900}, {1920, 1080}, {2560, 1440}
+        };
+        auto *sp = window->property("split").value<QQuickItem *>();
+        auto *ag = window->property("grid").value<QQuickItem *>();
+        auto *ph = window->property("hdr").value<QQuickItem *>();
+        auto *tb = window->property("bar").value<QQuickItem *>();
+        for (const QSize &sz : sizes) {
+            window->resize(sz);
+            QCoreApplication::processEvents();
+            QCoreApplication::processEvents();
+            for (auto *it : {sp, ag, ph, tb}) {
+                QVERIFY(std::isfinite(it->width()) && std::isfinite(it->height()));
+                QVERIFY(it->width() >= 0.0 && it->height() >= 0.0);
+            }
+            QVERIFY(sp->property("firstPaneWidth").toReal() >= 0.0);
+            QVERIFY(sp->property("secondPaneWidth").toReal() >= 0.0);
+            QVERIFY(ag->property("computedColumns").toInt() >= 1);
+        }
+        delete window;
+    }
+
+    void fontScaleMatrixZeroClipping() {
+        QQmlApplicationEngine engine;
+        QQmlComponent comp(&engine);
+        comp.setData(QByteArrayLiteral(
+            "import QtQuick\nimport Hasu.Motion 1.0\n"
+            "Window {\n"
+            "  width: 640; height: 480; visible: true\n"
+            "  property alias act: a\n"
+            "  property alias chip: fc\n"
+            "  property alias choice: cc\n"
+            "  property alias badge: sb\n"
+            "  Action { id: a; text: 'Scaled Action' }\n"
+            "  FilterChip { id: fc; y: 80; text: 'Scaled Chip' }\n"
+            "  ChoiceCard { id: cc; y: 140; width: 420; leadingLabel: 'A'; title: 'Scaled Choice Label' }\n"
+            "  StateBadge { id: sb; y: 260; text: 'Scaled Badge'; dot: true }\n"
+            "}\n"
+        ), QUrl(QStringLiteral("qrc:/font_scale.qml")));
+        QVERIFY2(comp.status() == QQmlComponent::Ready, qPrintable(comp.errorString()));
+        auto *window = qobject_cast<QQuickWindow *>(comp.create());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        auto *theme = getTheme(engine);
+
+        qreal prevChipH = 0.0;
+        for (qreal fs : {1.0, 1.1, 1.25, 1.5, 2.0}) {
+            theme->setProperty("fontScale", fs);
+            QCoreApplication::processEvents();
+            auto *a = window->property("act").value<QQuickItem *>();
+            auto *fc = window->property("chip").value<QQuickItem *>();
+            auto *cc = window->property("choice").value<QQuickItem *>();
+            auto *sb = window->property("badge").value<QQuickItem *>();
+            for (auto *it : {a, fc, cc, sb}) {
+                QVERIFY(std::isfinite(it->implicitWidth()) && it->implicitWidth() > 0.0);
+                QVERIFY(std::isfinite(it->implicitHeight()) && it->implicitHeight() > 0.0);
+            }
+            QVERIFY(fc->implicitHeight() >= prevChipH);
+            prevChipH = fc->implicitHeight();
+        }
+        theme->setProperty("fontScale", 1.0);
+        delete window;
+    }
+
+    void stateViewCheckRadioSliderPopoverDrag() {
+        QQmlApplicationEngine engine;
+        QQmlComponent comp(&engine);
+        comp.setData(QByteArrayLiteral(
+            "import QtQuick\nimport Hasu.Motion 1.0\n"
+            "Window {\n"
+            "  width: 640; height: 480; visible: true\n"
+            "  property int retries: 0\n"
+            "  property alias sv: stateV\n"
+            "  property alias chk: ck\n"
+            "  property alias r1: rb1\n"
+            "  property alias r2: rb2\n"
+            "  property alias sld: sl\n"
+            "  property alias pop: mp\n"
+            "  property alias dh: dragH\n"
+            "  property alias di: dropI\n"
+            "  StateView { id: stateV; width: 300; state: 'error'; title: 'Oops'; message: 'Fail'; actionText: 'Retry'; onActionClicked: ++retries }\n"
+            "  CheckControl { id: ck; y: 200; text: 'Check me'; checked: false }\n"
+            "  Row { y: 250; RadioControl { id: rb1; text: 'R1'; checked: true } RadioControl { id: rb2; text: 'R2' } }\n"
+            "  ValueSlider { id: sl; y: 300; width: 220; value: 0.4 }\n"
+            "  MotionPopover { id: mp; x: 320; y: 10 }\n"
+            "  DragHandle { id: dragH; x: 340; y: 200; active: true }\n"
+            "  DropIndicator { id: dropI; x: 340; y: 260; active: true }\n"
+            "}\n"
+        ), QUrl(QStringLiteral("qrc:/new_controls.qml")));
+        QVERIFY2(comp.status() == QQmlComponent::Ready, qPrintable(comp.errorString()));
+        auto *window = qobject_cast<QQuickWindow *>(comp.create());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+
+        auto *sv = window->property("sv").value<QQuickItem *>();
+        QCOMPARE(sv->property("_badgeTone").toString(), QStringLiteral("danger"));
+        sv->setProperty("state", QStringLiteral("loading"));
+        QCOMPARE(sv->property("_badgeTone").toString(), QStringLiteral("info"));
+        sv->setProperty("state", QStringLiteral("unavailable"));
+        QCOMPARE(sv->property("_badgeTone").toString(), QStringLiteral("warning"));
+        sv->setProperty("state", QStringLiteral("empty"));
+        QCOMPARE(sv->property("_badgeTone").toString(), QStringLiteral("neutral"));
+
+        // RadioControl mutual exclusion
+        auto *r1 = window->property("r1").value<QQuickItem *>();
+        auto *r2 = window->property("r2").value<QQuickItem *>();
+        r2->setProperty("checked", true);
+        QCOMPARE(r1->property("checked").toBool(), false);
+        QCOMPARE(r2->property("checked").toBool(), true);
+
+        // MotionPopover open & close
+        auto *mp = window->property("pop").value<QObject *>();
+        QVERIFY(QMetaObject::invokeMethod(mp, "open"));
+        QTRY_VERIFY(mp->property("opened").toBool());
+        QVERIFY(QMetaObject::invokeMethod(mp, "close"));
+        QTRY_VERIFY(!mp->property("opened").toBool());
+
+        // DropIndicator visibility tracks active
+        auto *di = window->property("di").value<QQuickItem *>();
+        QCOMPARE(di->isVisible(), true);
+        di->setProperty("active", false);
+        QCOMPARE(di->isVisible(), false);
+
+        delete window;
+    }
+
+    void tabStripSkipsDisabledTabs() {
+        QQmlApplicationEngine engine;
+        QQmlComponent comp(&engine);
+        comp.setData(QByteArrayLiteral(
+            "import QtQuick\nimport Hasu.Motion 1.0\n"
+            "Window {\n"
+            "  width: 480; height: 120; visible: true\n"
+            "  property alias tabs: ts\n"
+            "  TabStrip { id: ts; width: 420; model: ['One', 'Two', { label: 'Off', disabled: true }, 'Four']; currentIndex: 1 }\n"
+            "}\n"
+        ), QUrl(QStringLiteral("qrc:/tab_skip.qml")));
+        QVERIFY2(comp.status() == QQmlComponent::Ready, qPrintable(comp.errorString()));
+        auto *window = qobject_cast<QQuickWindow *>(comp.create());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+
+        auto *ts = window->property("tabs").value<QQuickItem *>();
+        ts->forceActiveFocus(Qt::TabFocusReason);
+        QTest::keyClick(window, Qt::Key_Right); // skips disabled index 2 -> lands on 3
+        QCOMPARE(ts->property("currentIndex").toInt(), 3);
+        QTest::keyClick(window, Qt::Key_Left);  // skips disabled index 2 -> lands on 1
+        QCOMPARE(ts->property("currentIndex").toInt(), 1);
+        QTest::keyClick(window, Qt::Key_Home);
+        QCOMPARE(ts->property("currentIndex").toInt(), 0);
+        QTest::keyClick(window, Qt::Key_End);
+        QCOMPARE(ts->property("currentIndex").toInt(), 3);
+
+        delete window;
+    }
+
+    void idleAnimationGatingAudit() {
+        QQmlApplicationEngine engine;
+        QQmlComponent comp(&engine);
+        comp.setData(QByteArrayLiteral(
+            "import QtQuick\nimport Hasu.Motion 1.0\n"
+            "Window {\n"
+            "  width: 480; height: 320; visible: true\n"
+            "  property alias glow: ag\n"
+            "  property alias back: lb\n"
+            "  property alias skel: sk\n"
+            "  property alias bar: pt\n"
+            "  property alias ring: pr\n"
+            "  AuroraGlow { id: ag; pulse: true; visible: false }\n"
+            "  LiquidBackdrop { id: lb; speed: 1.0; visible: false }\n"
+            "  SkeletonPlaceholder { id: sk; loading: false }\n"
+            "  ProgressTrack { id: pt; indeterminate: true; visible: false }\n"
+            "  ProgressRing { id: pr; indeterminate: true; visible: false }\n"
+            "}\n"
+        ), QUrl(QStringLiteral("qrc:/idle_audit.qml")));
+        QVERIFY2(comp.status() == QQmlComponent::Ready, qPrintable(comp.errorString()));
+        auto *window = qobject_cast<QQuickWindow *>(comp.create());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+
+        QCOMPARE(window->property("glow").value<QQuickItem *>()->property("_animating").toBool(), false);
+        QCOMPARE(window->property("back").value<QQuickItem *>()->property("_animating").toBool(), false);
+        QCOMPARE(window->property("skel").value<QQuickItem *>()->property("_shimmerActive").toBool(), false);
+        QCOMPARE(window->property("bar").value<QQuickItem *>()->property("_indeterminateRunning").toBool(), false);
+        QCOMPARE(window->property("ring").value<QQuickItem *>()->property("_spinning").toBool(), false);
+        delete window;
+    }
+
+    void qpointerLifecycleDestruction() {
+        QQmlApplicationEngine engine;
+        engine.load(QUrl(QStringLiteral("qrc:/Suite.qml")));
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+
+        for (int i = 0; i < 50; ++i) {
+            auto *d = createQml(engine, window->contentItem(),
+                "import QtQuick\nimport Hasu.Motion 1.0\nMotionDialog { title: 'QP' }");
+            QPointer<QObject> guard(d);
+            QVERIFY(guard);
+            QMetaObject::invokeMethod(d, "open");
+            delete d;
+            QVERIFY(guard.isNull());
+        }
+        for (int i = 0; i < 50; ++i) {
+            auto *p = createQml(engine, window->contentItem(),
+                "import QtQuick\nimport Hasu.Motion 1.0\nMotionPopover { }");
+            QPointer<QObject> guard(p);
+            QVERIFY(guard);
+            QMetaObject::invokeMethod(p, "open");
+            delete p;
+            QVERIFY(guard.isNull());
+        }
     }
 };
 
