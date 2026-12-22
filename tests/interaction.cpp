@@ -731,7 +731,7 @@ private slots:
                                     outlined: true
                                     padding: 12
                                     Label {
-                                        width: parent.availableWidth
+                                        width: parent.width
                                         wrapMode: Text.WordWrap
                                         text: "/home/user/Documents/Hasu/Backups/2026-12-20-full-archive-export.json"
                                     }
@@ -1243,6 +1243,618 @@ private slots:
             nav->setProperty("transitionKey", i);
         qInfo().noquote() << QStringLiteral("BENCH NavigationHost x20 retargets: %1 ms").arg(timer.nsecsElapsed() / 1e6, 0, 'f', 2);
         delete nav;
+    }
+
+    void progressTrackAndSegmentedControl() {
+        QQmlApplicationEngine engine;
+        QQmlComponent comp(&engine);
+        comp.setData(R"(
+            import QtQuick
+            import Hasu.Motion 1.0
+            Window {
+                width: 480; height: 240; visible: true
+                property alias bar: pBar
+                property alias seg: segCtrl
+                property alias disSeg: disSegCtrl
+                property int activatedIdx: -1
+                ProgressTrack {
+                    id: pBar
+                    x: 16; y: 20; width: 300
+                    value: 0.78
+                    accessibleLabel: "Export progress"
+                }
+                SegmentedControl {
+                    id: segCtrl
+                    x: 16; y: 60; width: 320
+                    model: ["All", "Active", "Done"]
+                    currentIndex: 0
+                    onActivated: function(idx) { activatedIdx = idx }
+                }
+                SegmentedControl {
+                    id: disSegCtrl
+                    x: 16; y: 120; width: 240
+                    model: ["One", "Two"]
+                    enabled: false
+                }
+            }
+        )", QUrl(QStringLiteral("qrc:/feedback_primitives.qml")));
+        QCOMPARE(comp.status(), QQmlComponent::Ready);
+        auto *window = qobject_cast<QQuickWindow *>(comp.create());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        auto *theme = getTheme(engine);
+        resetTheme(theme);
+
+        // ProgressTrack preserves initial non-zero value on mount, clamps, and never overshoots
+        auto *bar = window->property("bar").value<QQuickItem *>();
+        QVERIFY(bar);
+        QCOMPARE(bar->property("_displayValue").toReal(), qreal(0.78));
+        bar->setProperty("value", -0.5);
+        QCOMPARE(bar->property("clampedValue").toReal(), qreal(0.0));
+        bar->setProperty("value", 1.8);
+        QCOMPARE(bar->property("clampedValue").toReal(), qreal(1.0));
+        for (int i = 0; i < 20; ++i) {
+            const qreal v = bar->property("_displayValue").toReal();
+            QVERIFY2(v >= 0.0 && v <= 1.0, qPrintable(QString("Progress overshoot: %1").arg(v)));
+            QTest::qWait(10);
+        }
+        QTRY_VERIFY(std::abs(bar->property("_displayValue").toReal() - 1.0) < 0.01);
+
+        // Indeterminate halts under hidden or reducedMotion
+        bar->setProperty("indeterminate", true);
+        QCOMPARE(bar->property("_indeterminateRunning").toBool(), true);
+        bar->setProperty("visible", false);
+        QCOMPARE(bar->property("_indeterminateRunning").toBool(), false);
+        bar->setProperty("visible", true);
+        theme->setProperty("reducedMotion", true);
+        QCOMPARE(bar->property("_indeterminateRunning").toBool(), false);
+        resetTheme(theme);
+
+        // SegmentedControl click, arrow keys, disabled guard, and reduced motion snap
+        auto *seg = window->property("seg").value<QQuickItem *>();
+        auto *disSeg = window->property("disSeg").value<QQuickItem *>();
+        QVERIFY(seg && disSeg);
+        QCOMPARE(seg->property("currentIndex").toInt(), 0);
+        const QPoint thirdPt = seg->mapToScene(QPointF(seg->width() * 0.85, seg->height() * 0.5)).toPoint();
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, thirdPt);
+        QCOMPARE(seg->property("currentIndex").toInt(), 2);
+        QCOMPARE(window->property("activatedIdx").toInt(), 2);
+
+        seg->forceActiveFocus(Qt::TabFocusReason);
+        QTest::keyClick(window, Qt::Key_Right); // wraps 2 -> 0
+        QCOMPARE(seg->property("currentIndex").toInt(), 0);
+        QTest::keyClick(window, Qt::Key_Left);  // wraps 0 -> 2
+        QCOMPARE(seg->property("currentIndex").toInt(), 2);
+
+        // Disabled SegmentedControl ignores clicks
+        QSignalSpy disSpy(disSeg, SIGNAL(activated(int)));
+        const QPoint disPt = disSeg->mapToScene(QPointF(disSeg->width() * 0.75, disSeg->height() * 0.5)).toPoint();
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, disPt);
+        QCOMPARE(disSpy.count(), 0);
+        QCOMPARE(disSeg->property("currentIndex").toInt(), 0);
+
+        delete window;
+    }
+
+    void expressiveTextUnicodeAndNoOvershoot() {
+        QQmlApplicationEngine engine;
+        QQmlComponent comp(&engine);
+        comp.setData(R"(
+            import QtQuick
+            import Hasu.Motion 1.0
+            Window {
+                width: 480; height: 240; visible: true
+                property alias unicodeText: uTxt
+                property alias pctText: pTxt
+                ExpressiveText {
+                    id: uTxt
+                    x: 16; y: 16; width: 420
+                    mode: "chars"
+                    text: "Hi 🚀 日本語"
+                }
+                ExpressiveText {
+                    id: pTxt
+                    x: 16; y: 80
+                    numeric: true
+                    value: 0
+                    suffix: "%"
+                }
+            }
+        )", QUrl(QStringLiteral("qrc:/unicode_numeric.qml")));
+        QCOMPARE(comp.status(), QQmlComponent::Ready);
+        auto *window = qobject_cast<QQuickWindow *>(comp.create());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        auto *theme = getTheme(engine);
+        resetTheme(theme);
+
+        // Surrogate pair (rocket emoji) must remain a single token, not 2 broken halves
+        auto *uTxt = window->property("unicodeText").value<QQuickItem *>();
+        QVERIFY(uTxt);
+        const QVariantList tokens = uTxt->property("_tokens").toList();
+        QCOMPARE(tokens.size(), 8); // 'H','i',' ','🚀',' ','日','本','語'
+        QCOMPARE(tokens.at(3).toString(), QStringLiteral("🚀"));
+
+        // Numeric spring must NEVER overshoot above 100 or below 0
+        auto *pTxt = window->property("pctText").value<QQuickItem *>();
+        QVERIFY(pTxt);
+        pTxt->setProperty("value", 100.0);
+        for (int i = 0; i < 25; ++i) {
+            const qreal v = pTxt->property("_clampedNumericValue").toReal();
+            QVERIFY2(v >= 0.0 && v <= 100.0, qPrintable(QString("Numeric overshoot: %1").arg(v)));
+            QTest::qWait(10);
+        }
+        QTRY_COMPARE(pTxt->property("displayText").toString(), QStringLiteral("100%"));
+        pTxt->setProperty("value", 0.0);
+        for (int i = 0; i < 25; ++i) {
+            const qreal v = pTxt->property("_clampedNumericValue").toReal();
+            QVERIFY2(v >= 0.0 && v <= 100.0, qPrintable(QString("Numeric undershoot: %1").arg(v)));
+            QTest::qWait(10);
+        }
+        QTRY_COMPARE(pTxt->property("displayText").toString(), QStringLiteral("0%"));
+
+        delete window;
+    }
+
+    void themeWcagContrastGuard() {
+        auto relLum = [](const QColor &c) -> double {
+            auto ch = [](double v) { return v <= 0.03928 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4); };
+            return 0.2126 * ch(c.redF()) + 0.7152 * ch(c.greenF()) + 0.0722 * ch(c.blueF());
+        };
+        auto ratio = [&](const QColor &a, const QColor &b) -> double {
+            const double l1 = relLum(a), l2 = relLum(b);
+            return (std::max(l1, l2) + 0.05) / (std::min(l1, l2) + 0.05);
+        };
+
+        QQmlApplicationEngine engine;
+        engine.load(QUrl(QStringLiteral("qrc:/Suite.qml")));
+        QCOMPARE(engine.rootObjects().size(), 1);
+        auto *theme = getTheme(engine);
+        QVERIFY(theme);
+
+        // Verify exact Theme.onAccent / onAccentSecondary values (regression for Qt 6.8 alias fix)
+        theme->setProperty("dark", true);
+        QCOMPARE(theme->property("onAccent").value<QColor>(), QColor(QStringLiteral("#30123d")));
+        QCOMPARE(theme->property("onAccentSecondary").value<QColor>(), QColor(QStringLiteral("#0f2925")));
+        theme->setProperty("dark", false);
+        QCOMPARE(theme->property("onAccent").value<QColor>(), QColor(QStringLiteral("#ffffff")));
+        QCOMPARE(theme->property("onAccentSecondary").value<QColor>(), QColor(QStringLiteral("#ffffff")));
+
+        for (bool dark : {true, false}) {
+            theme->setProperty("dark", dark);
+            auto col = [&](const char *name) { return theme->property(name).value<QColor>(); };
+            const char *mode = dark ? "dark" : "light";
+
+            auto checkPair = [&](const char *fg, const char *bg, double minRatio) {
+                const QColor c1 = col(fg), c2 = col(bg);
+                const double r = ratio(c1, c2);
+                QVERIFY2(r >= minRatio, qPrintable(QString("%1: %2 (%3) on %4 (%5) = %6 < %7")
+                                                   .arg(mode, fg, c1.name(), bg, c2.name()).arg(r, 0, 'f', 2).arg(minRatio)));
+            };
+
+            checkPair("ink", "canvas", 4.5);
+            checkPair("ink", "surface", 4.5);
+            checkPair("inkMuted", "surface", 4.5);
+            checkPair("inkMuted", "surfaceHigh", 4.5);
+            checkPair("onAccent", "accent", 4.5);
+            checkPair("onAccentSecondary", "accentSecondary", 4.5);
+            checkPair("success", "successSoft", 4.5);
+            checkPair("warning", "warningSoft", 4.5);
+            checkPair("danger", "dangerSoft", 4.5);
+            checkPair("info", "infoSoft", 4.5);
+            // WCAG 1.4.11 non-text UI boundary contrast (>= 3.0:1)
+            checkPair("outlineStrong", "surface", 3.0);
+            checkPair("outlineStrong", "surfaceElevated", 3.0);
+        }
+        resetTheme(theme);
+    }
+
+    void invalidAndZeroSizeGuards() {
+        QQmlApplicationEngine engine;
+        QQmlComponent comp(&engine);
+        comp.setData(R"(
+            import QtQuick
+            import Hasu.Motion 1.0
+            Window {
+                width: 320; height: 240; visible: true
+                property alias surface: s
+                property alias badge: b
+                property alias progress: p
+                property alias halo: h
+                property alias mag: m
+                property alias mark: bm
+                property alias reveal: r
+                property alias morph: ct
+                property alias nav: nh
+                property alias glow: ag
+                property alias backdrop: lb
+                property alias shimmer: se
+                property alias gCard: gCardItem
+                property alias eSheet: es
+
+                Surface { id: s; width: 0; height: 0; cornerRadius: -12; elevation: -3 }
+                StateBadge { id: b; text: "Hi"; dot: true }
+                ProgressTrack { id: p; width: 0; height: 0; thickness: -4; cornerRadius: -2; value: NaN }
+                InkHalo { id: h; width: 0; height: 0; maxOpacity: 5.0; cornerRadius: -8 }
+                MagneticArea { id: m; width: 0; height: 0; maxOffset: -10; hoverScale: NaN; pressScale: NaN }
+                BrandMark { id: bm; size: -20 }
+                Reveal { id: r; width: 0; height: 0; distance: NaN; shown: true }
+                ContainerTransform { id: ct; compactWidth: -5; compactHeight: -5; expandedWidth: 0; expandedHeight: NaN; borderWidth: -2 }
+                NavigationHost { id: nh; width: 0; height: 0; slideDistance: NaN }
+                AuroraGlow { id: ag; width: 0; height: 0; intensity: NaN }
+                LiquidBackdrop { id: lb; width: 0; height: 0; cornerRadius: -4; intensity: Infinity; speed: NaN }
+                ShimmerEffect { id: se; width: 0; height: 0; bandWidth: -1; cornerRadius: -4; intensity: NaN }
+                GestureCard { id: gCardItem; width: 0; height: 0; dismissDistance: -10; dismissThreshold: -5; maxElasticOffset: NaN }
+                ElasticSheet { id: es; width: 0; height: 0; collapsedHeight: -20; halfRatio: 9.0; expandedRatio: -1.0 }
+            }
+        )", QUrl(QStringLiteral("qrc:/invalid_guards.qml")));
+        QVERIFY2(comp.status() == QQmlComponent::Ready, qPrintable(comp.errorString()));
+        auto *window = qobject_cast<QQuickWindow *>(comp.create());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+
+        auto *s = window->property("surface").value<QQuickItem *>();
+        auto *sBg = s->property("background").value<QObject *>();
+        QVERIFY(sBg && sBg->property("radius").toReal() == qreal(0.0));
+
+        auto *b = window->property("badge").value<QQuickItem *>();
+        QVERIFY(b && b->implicitWidth() >= b->implicitHeight());
+        QVERIFY(std::isfinite(b->implicitWidth()));
+
+        auto *p = window->property("progress").value<QQuickItem *>();
+        QVERIFY(p && p->implicitHeight() >= qreal(2.0) && p->property("clampedValue").toReal() == qreal(0.0));
+
+        auto *h = window->property("halo").value<QQuickItem *>();
+        QVERIFY(QMetaObject::invokeMethod(h, "burst", Q_ARG(QVariant, 10.0), Q_ARG(QVariant, 10.0)));
+        QCOMPARE(h->property("_fade").toReal(), qreal(0.0)); // zero-sized burst ignored cleanly
+        QCOMPARE(h->property("_safeMaxOpacity").toReal(), qreal(1.0));
+
+        auto *bm = window->property("mark").value<QQuickItem *>();
+        QCOMPARE(bm->implicitWidth(), qreal(0.0));
+        QCOMPARE(bm->implicitHeight(), qreal(0.0));
+
+        auto *ct = window->property("morph").value<QQuickItem *>();
+        QVERIFY(ct->implicitWidth() >= qreal(1.0) && ct->implicitHeight() >= qreal(1.0));
+        QVERIFY(std::isfinite(ct->property("_safeExpandedH").toReal()));
+
+        auto *lb = window->property("backdrop").value<QQuickItem *>();
+        QCOMPARE(lb->property("_safeRadius").toReal(), qreal(0.0));
+        QCOMPARE(lb->property("_clampedIntensity").toReal(), qreal(0.0));
+        QCOMPARE(lb->property("_animating").toBool(), false);
+
+        auto *se = window->property("shimmer").value<QQuickItem *>();
+        QCOMPARE(se->property("_safeBandWidth").toReal(), qreal(0.02));
+        QCOMPARE(se->property("_safeRadius").toReal(), qreal(0.0));
+
+        auto *es = window->property("eSheet").value<QQuickItem *>();
+        QVERIFY(es->property("halfHeight").toReal() >= es->property("_safeCollapsedHeight").toReal());
+        QVERIFY(std::isfinite(es->property("progress").toReal()));
+
+        delete window;
+    }
+
+    void springDynamicsExtendedStability() {
+        QQmlApplicationEngine engine;
+        engine.load(QUrl(QStringLiteral("qrc:/Suite.qml")));
+        QCOMPARE(engine.rootObjects().size(), 1);
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+
+        auto runAtRate = [&](qreal zeta, qreal stiffness, qreal mass, int hz, qreal totalSec, qreal v0) {
+            auto *s = createQml(engine, window,
+                "import QtQuick\nimport Hasu.Motion 1.0\n"
+                "SpringDynamics { preset: 'custom'; target: 180; enabled: true }");
+            Q_ASSERT(s);
+            s->setProperty("stiffness", stiffness);
+            s->setProperty("dampingRatio", zeta);
+            s->setProperty("mass", mass);
+            QMetaObject::invokeMethod(s, "snap", Q_ARG(QVariant, 0.0));
+            if (v0 != 0.0)
+                QMetaObject::invokeMethod(s, "impulse", Q_ARG(QVariant, v0));
+            const int steps = qRound(hz * totalSec);
+            const qreal dt = 1.0 / hz;
+            for (int i = 0; i < steps; ++i)
+                QMetaObject::invokeMethod(s, "_advance", Q_ARG(QVariant, dt));
+            const qreal val = s->property("value").toReal();
+            const qreal vel = s->property("velocity").toReal();
+            delete s;
+            return std::pair<qreal, qreal>{val, vel};
+        };
+
+        // Consistency across 30, 60, 90, 120, 144, 240 Hz with nonzero initial velocity.
+        // t = 1/6 s gives exact integer step counts for all six rates (5, 10, 15, 20, 24, 40).
+        const std::vector<int> rates = {30, 60, 90, 120, 144, 240};
+        const qreal exactSec = 1.0 / 6.0;
+        for (qreal zeta : {0.35, 1.0, 2.2}) {
+            auto ref = runAtRate(zeta, 320.0, 1.0, 240, exactSec, 450.0);
+            for (int hz : rates) {
+                auto r = runAtRate(zeta, 320.0, 1.0, hz, exactSec, 450.0);
+                QVERIFY2(std::abs(r.first - ref.first) < 0.05,
+                         qPrintable(QString("zeta=%1 hz=%2: %3 vs %4").arg(zeta).arg(hz).arg(r.first).arg(ref.first)));
+                QVERIFY2(std::abs(r.second - ref.second) < 0.5,
+                         qPrintable(QString("zeta=%1 hz=%2 vel: %3 vs %4").arg(zeta).arg(hz).arg(r.second).arg(ref.second)));
+                QVERIFY(std::isfinite(r.first) && std::isfinite(r.second));
+            }
+        }
+
+        // Huge overdamped ratio (tests Vieta root cancellation fix) and tiny dt
+        auto *huge = createQml(engine, window,
+            "import QtQuick\nimport Hasu.Motion 1.0\n"
+            "SpringDynamics { preset: 'custom'; stiffness: 400; mass: 1.0; dampingRatio: 1000.0; target: 100 }");
+        QVERIFY(huge);
+        QMetaObject::invokeMethod(huge, "snap", Q_ARG(QVariant, 0.0));
+        QMetaObject::invokeMethod(huge, "_advance", Q_ARG(QVariant, 1e-6));
+        QVERIFY(std::isfinite(huge->property("value").toReal()));
+        QVERIFY(std::isfinite(huge->property("velocity").toReal()));
+        QMetaObject::invokeMethod(huge, "_advance", Q_ARG(QVariant, 0.016));
+        const qreal afterStep = huge->property("value").toReal();
+        QVERIFY(std::isfinite(afterStep) && afterStep > 0.0 && afterStep < 100.0);
+        delete huge;
+    }
+
+    void dynamicLifecycleLoaderAndViews() {
+        QQmlApplicationEngine engine;
+        QQmlComponent comp(&engine);
+        comp.setData(R"(
+            import QtQuick
+            import QtQuick.Controls
+            import Hasu.Motion 1.0
+            Window {
+                id: win
+                width: 480; height: 360; visible: true
+                property bool loaded: true
+                property int listCount: 6
+                property alias dynLoader: loader
+                property alias popupObj: pop
+                property alias dialogObj: dlg
+
+                Loader {
+                    id: loader
+                    active: win.loaded
+                    width: 220; height: 120
+                    sourceComponent: Surface {
+                        tone: "elevated"
+                        outlined: true
+                        Column {
+                            Action { text: "OK" }
+                            Reveal { shown: true; mode: "pop"; Text { text: "Hi" } }
+                            ExpressiveText { text: "Loaded"; mode: "chars" }
+                            ProgressTrack { value: 0.4; width: 120 }
+                        }
+                    }
+                }
+
+                ListView {
+                    x: 240; width: 220; height: 220
+                    model: win.listCount
+                    delegate: InteractiveCard {
+                        width: 200; height: 52
+                        StateBadge { text: "Item"; tone: "info"; compact: true }
+                    }
+                }
+
+                Popup {
+                    id: pop
+                    width: 200; height: 100
+                    contentItem: Surface {
+                        tone: "subtle"
+                        Action { text: "Inside Popup" }
+                    }
+                }
+
+                Dialog {
+                    id: dlg
+                    width: 240; height: 120
+                    contentItem: SegmentedControl { model: ["A", "B"] }
+                }
+            }
+        )", QUrl(QStringLiteral("qrc:/dyn_lifecycle.qml")));
+        QCOMPARE(comp.status(), QQmlComponent::Ready);
+        auto *window = qobject_cast<QQuickWindow *>(comp.create());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+
+        // Rapid Loader mount/unmount cycles
+        for (int i = 0; i < 6; ++i) {
+            window->setProperty("loaded", false);
+            QCoreApplication::processEvents();
+            window->setProperty("loaded", true);
+            QCoreApplication::processEvents();
+        }
+        // Shrink & regrow ListView delegates
+        window->setProperty("listCount", 0);
+        QCoreApplication::processEvents();
+        window->setProperty("listCount", 4);
+        QCoreApplication::processEvents();
+
+        // Open & close Popup and Dialog cleanly
+        auto *pop = window->property("popupObj").value<QObject *>();
+        auto *dlg = window->property("dialogObj").value<QObject *>();
+        QVERIFY(pop && dlg);
+        QMetaObject::invokeMethod(pop, "open");
+        QMetaObject::invokeMethod(dlg, "open");
+        QCoreApplication::processEvents();
+        QMetaObject::invokeMethod(pop, "close");
+        QMetaObject::invokeMethod(dlg, "close");
+        QCoreApplication::processEvents();
+
+        delete window;
+    }
+
+    void sharedElementTargetResizeAndHiddenScope() {
+        QQmlApplicationEngine engine;
+        engine.load(QUrl(QStringLiteral("qrc:/Suite.qml")));
+        QCOMPARE(engine.rootObjects().size(), 1);
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        auto *theme = getTheme(engine);
+        resetTheme(theme);
+
+        // 1. Mid-flight target resize must still converge cleanly
+        auto *scope = qobject_cast<QQuickItem *>(createQml(engine, window->contentItem(),
+            "import QtQuick\nimport Hasu.Motion 1.0\nSharedElementScope { width: 400; height: 240 }"));
+        auto *src = qobject_cast<QQuickItem *>(createQml(engine, scope,
+            "import QtQuick\nimport Hasu.Motion 1.0\nSharedElement { heroId: 'rz'; x: 10; y: 10; width: 60; height: 40; active: true }"));
+        auto *dst = qobject_cast<QQuickItem *>(createQml(engine, scope,
+            "import QtQuick\nimport Hasu.Motion 1.0\nSharedElement { heroId: 'rz'; x: 160; y: 80; width: 100; height: 60; active: false }"));
+        QVERIFY(scope && src && dst);
+        src->setProperty("scope", QVariant::fromValue<QObject *>(scope));
+        dst->setProperty("scope", QVariant::fromValue<QObject *>(scope));
+        src->setProperty("active", false);
+        dst->setProperty("active", true);
+        QTRY_VERIFY(dst->property("_flying").toBool());
+        // Resize target mid-flight
+        dst->setWidth(180);
+        dst->setHeight(110);
+        QTRY_VERIFY(!dst->property("_flying").toBool());
+        QCOMPARE(scope->property("_activeProxies").toMap().size(), 0);
+
+        // 2. Hiding scope before queued activation must not spawn an orphan proxy
+        dst->setProperty("active", false);
+        src->setProperty("active", true);
+        scope->setVisible(false);
+        QCoreApplication::processEvents();
+        QCoreApplication::processEvents();
+        QCOMPARE(scope->property("_activeProxies").toMap().size(), 0);
+        QCOMPARE(src->property("_flying").toBool(), false);
+        delete scope;
+    }
+
+    void expressiveTextCombiningAndEdgeCases() {
+        QQmlApplicationEngine engine;
+        QQmlComponent comp(&engine);
+        comp.setData(R"(
+            import QtQuick
+            import Hasu.Motion 1.0
+            Window {
+                width: 480; height: 240; visible: true
+                property alias txt: et
+                ExpressiveText {
+                    id: et
+                    x: 10; y: 10; width: 400
+                    mode: "chars"
+                    text: "Cafe\u0301 \uD83D\uDE80"
+                }
+            }
+        )", QUrl(QStringLiteral("qrc:/et_edge.qml")));
+        QCOMPARE(comp.status(), QQmlComponent::Ready);
+        auto *window = qobject_cast<QQuickWindow *>(comp.create());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        auto *theme = getTheme(engine);
+        resetTheme(theme);
+
+        auto *et = window->property("txt").value<QQuickItem *>();
+        QVERIFY(et);
+        const QVariantList tokens = et->property("_tokens").toList();
+        // 'C','a','f','e\u0301',' ','🚀' -> 6 tokens (combining acute stays attached to 'e')
+        QCOMPARE(tokens.size(), 6);
+        QCOMPARE(tokens.at(3).toString(), QStringLiteral("e\u0301"));
+        QCOMPARE(tokens.at(5).toString(), QStringLiteral("🚀"));
+
+        // Empty text and hiding mid-wave
+        et->setProperty("text", QString());
+        QCOMPARE(et->property("_tokens").toList().size(), 0);
+        et->setProperty("text", QStringLiteral("Hello Wave"));
+        et->setVisible(false);
+        QCOMPARE(et->property("_waveActive").toBool(), false);
+
+        delete window;
+    }
+
+    void gestureDismissedFocusAndTogglePadding() {
+        QQmlApplicationEngine engine;
+        QQmlComponent comp(&engine);
+        comp.setData(R"(
+            import QtQuick
+            import Hasu.Motion 1.0
+            Window {
+                width: 480; height: 240; visible: true
+                property alias card: gCardItem
+                property alias sheet: es
+                property alias seg: sc
+                property alias pill: tp
+                GestureCard { id: gCardItem; width: 140; height: 80; dismissible: true; dismissDistance: 240 }
+                ElasticSheet { id: es; x: 160; width: 140; height: 220; collapsedHeight: 48 }
+                SegmentedControl { id: sc; y: 100; width: 240; model: ["A", "B", "C"] }
+                TogglePill { id: tp; y: 160; text: "Padded"; leftPadding: 16; topPadding: 8; bottomPadding: 8 }
+            }
+        )", QUrl(QStringLiteral("qrc:/gesture_focus.qml")));
+        QVERIFY2(comp.status() == QQmlComponent::Ready, qPrintable(comp.errorString()));
+        auto *window = qobject_cast<QQuickWindow *>(comp.create());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        auto *theme = getTheme(engine);
+        resetTheme(theme);
+
+        auto *gCardItem = window->property("card").value<QQuickItem *>();
+        QCOMPARE(gCardItem->property("activeFocusOnTab").toBool(), true);
+        gCardItem->forceActiveFocus(Qt::TabFocusReason);
+        QTest::keyClick(window, Qt::Key_Right);
+        QCOMPARE(gCardItem->property("activeFocusOnTab").toBool(), true); // stays tabbable while focused for Escape undo
+        // Moving focus elsewhere drops activeFocusOnTab on the dismissed card so Tab skips it.
+        auto *sc = window->property("seg").value<QQuickItem *>();
+        sc->forceActiveFocus(Qt::TabFocusReason);
+        QCOMPARE(gCardItem->property("activeFocusOnTab").toBool(), false);
+        QMetaObject::invokeMethod(gCardItem, "reset");
+        QCOMPARE(gCardItem->property("activeFocusOnTab").toBool(), true);
+
+        // SegmentedControl Left/Right transfers activeFocus to the newly selected segment
+        sc->forceActiveFocus(Qt::TabFocusReason);
+        QTest::keyClick(window, Qt::Key_Right);
+        QCOMPARE(sc->property("currentIndex").toInt(), 1);
+        QVERIFY(sc->hasActiveFocus());
+
+        // TogglePill custom padding accounts for leftPadding and top/bottom padding without double-counting indicator or padding
+        auto *tp = window->property("pill").value<QQuickItem *>();
+        auto *tpLabel = tp->property("contentItem").value<QQuickItem *>();
+        auto *tpInd = tp->property("indicator").value<QQuickItem *>();
+        QVERIFY(tp && tpLabel && tpInd);
+        const qreal tpLeftPad = tp->property("leftPadding").toReal();
+        const qreal tpRightPad = tp->property("rightPadding").toReal();
+        QVERIFY(tpLabel->property("leftPadding").toReal() >= tpInd->width() + tp->property("spacing").toReal() - 0.5);
+        QVERIFY(tp->implicitHeight() >= 36.0 + 16.0 - 0.5);
+        QVERIFY2(std::abs(tp->implicitWidth() - (tpLabel->implicitWidth() + tpLeftPad + tpRightPad)) <= 1.0,
+                 qPrintable(QString("TogglePill implicitWidth mismatch: %1 vs label %2 + pads %3+%4")
+                            .arg(tp->implicitWidth()).arg(tpLabel->implicitWidth()).arg(tpLeftPad).arg(tpRightPad)));
+        QCOMPARE(tpLabel->property("truncated").toBool(), false);
+
+        delete window;
+    }
+
+    void benchmarkExtendedWorkloads() {
+        QQmlApplicationEngine engine;
+        engine.load(QUrl(QStringLiteral("qrc:/Suite.qml")));
+        QCOMPARE(engine.rootObjects().size(), 1);
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+        auto *theme = getTheme(engine);
+        resetTheme(theme);
+
+        QElapsedTimer timer;
+        // 1. Repeated create/destroy cycle (50x Surface + Action + Reveal)
+        timer.start();
+        for (int i = 0; i < 50; ++i) {
+            auto *o = createQml(engine, window->contentItem(),
+                "import QtQuick\nimport Hasu.Motion 1.0\n"
+                "Surface { width: 140; height: 60; Action { text: 'Go' } }");
+            delete o;
+        }
+        const qint64 cycleNs = timer.nsecsElapsed();
+        qInfo().noquote() << QStringLiteral("BENCH Create/Destroy x50 (Surface+Action): %1 ms (%2 ms/op)")
+                                 .arg(cycleNs / 1e6, 0, 'f', 2)
+                                 .arg(cycleNs / 50e6, 0, 'f', 3);
+
+        // 2. Repeated theme toggle loop (100x dark/light switches)
+        timer.restart();
+        for (int i = 0; i < 100; ++i)
+            theme->setProperty("dark", (i % 2) == 0);
+        const qint64 themeNs = timer.nsecsElapsed();
+        qInfo().noquote() << QStringLiteral("BENCH Theme toggle x100: %1 ms (%2 us/toggle)")
+                                 .arg(themeNs / 1e6, 0, 'f', 2)
+                                 .arg(themeNs / 100e3, 0, 'f', 1);
+        resetTheme(theme);
     }
 };
 

@@ -51,8 +51,8 @@ Rectangle {
     readonly property real _dotSize: compact ? 6 : 7
     readonly property real _dotGap: dot ? (_dotSize + 6) : 0
 
-    implicitWidth: Math.max(height, labelItem.implicitWidth + _padX * 2 + _dotGap)
     implicitHeight: Math.max(compact ? 22 : 26, labelItem.implicitHeight + _padY * 2)
+    implicitWidth: Math.max(implicitHeight, labelItem.implicitWidth + _padX * 2 + _dotGap)
     radius: height * 0.5
     color: outlined ? "transparent" : _bgColor
     border.width: outlined ? 1 : 0

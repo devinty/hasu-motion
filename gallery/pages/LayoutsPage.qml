@@ -16,9 +16,11 @@ Control {
     contentItem: ColumnLayout {
         spacing: Theme.spaceLg
 
-        RowLayout {
+        GridLayout {
             Layout.fillWidth: true
-            spacing: Theme.spaceMd
+            columns: page.width < 520 ? 1 : 2
+            columnSpacing: Theme.spaceMd
+            rowSpacing: Theme.spaceSm
 
             ColumnLayout {
                 Layout.fillWidth: true
@@ -28,7 +30,7 @@ Control {
                     Layout.fillWidth: true
                     text: qsTr("Adaptive Layouts & Unequal Surfaces")
                     role: "headline"
-                    mode: "words"
+                    mode: "simple"
                 }
                 Label {
                     Layout.fillWidth: true
@@ -40,6 +42,7 @@ Control {
             }
 
             Action {
+                Layout.alignment: page.width < 520 ? Qt.AlignLeft : Qt.AlignVCenter
                 text: page.showDetails ? qsTr("Hide Details") : qsTr("Show Details")
                 outlined: true
                 emphasized: false
@@ -108,7 +111,7 @@ Control {
                             padding: Theme.spaceMd
 
                             ColumnLayout {
-                                width: parent.availableWidth
+                                width: parent.width
                                 spacing: Theme.spaceSm
 
                                 Label {
@@ -214,7 +217,7 @@ Control {
             padding: Theme.spaceMd
 
             Label {
-                width: parent.availableWidth
+                width: parent.width
                 wrapMode: Text.WordWrap
                 color: Theme.inkMuted
                 font.pixelSize: Theme.captionSize

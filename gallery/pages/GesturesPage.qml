@@ -60,6 +60,7 @@ Control {
                     Layout.fillHeight: true
 
                     GestureCard {
+                        id: elasticCard
                         width: Math.min(260, parent.width - 20)
                         height: 120
                         anchors.centerIn: parent
@@ -70,7 +71,7 @@ Control {
                             spacing: 4
                             Label {
                                 Layout.alignment: Qt.AlignHCenter
-                                text: parent.parent.dragging ? qsTr("Dragging...") : qsTr("Drag Me")
+                                text: elasticCard.dragging ? qsTr("Dragging...") : qsTr("Drag Me")
                                 color: Theme.ink
                                 font.pixelSize: Theme.titleSize
                                 font.bold: true
@@ -78,8 +79,8 @@ Control {
                             Label {
                                 Layout.alignment: Qt.AlignHCenter
                                 text: qsTr("dx: %1  dy: %2")
-                                    .arg(Math.round(parent.parent.offsetX))
-                                    .arg(Math.round(parent.parent.offsetY))
+                                    .arg(Math.round(elasticCard.offsetX))
+                                    .arg(Math.round(elasticCard.offsetY))
                                 color: Theme.inkMuted
                                 font.pixelSize: Theme.captionSize
                             }

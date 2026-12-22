@@ -5,7 +5,7 @@ Item {
 
     property Item target: parent
     property bool active: target
-        ? (("visualFocus" in target) ? Boolean(target.visualFocus) : target.activeFocus)
+        ? (("visualFocus" in target) ? Boolean(target["visualFocus"]) : target.activeFocus)
         : false
     property real radius: Theme.cornerMedium
     property color color: Theme.accent
@@ -13,10 +13,14 @@ Item {
     property real strokeWidth: 3
     property real outset: 4
 
-    x: target ? -outset : 0
-    y: target ? -outset : 0
-    width: target ? target.width + outset * 2 : 0
-    height: target ? target.height + outset * 2 : 0
+    readonly property real _safeRadius: isFinite(radius) ? Math.max(0, radius) : 0
+    readonly property real _safeStrokeWidth: isFinite(strokeWidth) ? Math.max(0, strokeWidth) : 0
+    readonly property real _safeOutset: isFinite(outset) ? Math.max(0, outset) : 0
+
+    x: target ? -_safeOutset : 0
+    y: target ? -_safeOutset : 0
+    width: target ? Math.max(0, target.width) + _safeOutset * 2 : 0
+    height: target ? Math.max(0, target.height) + _safeOutset * 2 : 0
     z: 50
 
     property real _progress: active ? 1.0 : 0.0
@@ -48,7 +52,7 @@ Item {
     Rectangle {
         anchors.fill: parent
         anchors.margins: -3
-        radius: root.radius + root.outset + 3
+        radius: root._safeRadius + root._safeOutset + 3
         color: "transparent"
         border.width: 4
         border.color: root.haloColor
@@ -59,9 +63,9 @@ Item {
     // Crisp inner focus ring
     Rectangle {
         anchors.fill: parent
-        radius: root.radius + root.outset
+        radius: root._safeRadius + root._safeOutset
         color: "transparent"
-        border.width: root.strokeWidth
+        border.width: root._safeStrokeWidth
         border.color: root.color
         opacity: root._clamped
         scale: Theme.motionEnabled ? (0.96 + 0.04 * root._progress) : 1.0

@@ -83,7 +83,7 @@ Control {
             Layout.fillWidth: true
             Layout.preferredWidth: 0
             Layout.minimumWidth: 0
-            Layout.preferredHeight: 170
+            Layout.preferredHeight: 212
             tone: "elevated"
             outlined: true
 
@@ -121,7 +121,7 @@ Control {
             Layout.fillWidth: true
             Layout.preferredWidth: 0
             Layout.minimumWidth: 0
-            Layout.preferredHeight: 170
+            Layout.preferredHeight: 212
             tone: "elevated"
             outlined: true
 
@@ -131,10 +131,12 @@ Control {
 
                 RowLayout {
                     Layout.fillWidth: true
+                    spacing: Theme.spaceSm
                     Label {
-                        text: qsTr("Numeric Spring Counter")
+                        text: qsTr("Numeric Counter")
                         color: Theme.inkMuted
                         font.bold: true
+                        elide: Text.ElideRight
                         Layout.fillWidth: true
                     }
                     Action {
@@ -159,6 +161,31 @@ Control {
                     role: "display"
                     color: Theme.accentSecondary
                 }
+            }
+        }
+    }
+
+    // Unicode / non-Latin safety showcase
+    Surface {
+        Layout.fillWidth: true
+        tone: "subtle"
+        outlined: true
+
+        ColumnLayout {
+            anchors.fill: parent
+            spacing: Theme.spaceSm
+            Label {
+                text: qsTr("Unicode, Non-Latin & Code-Point Safe Characters")
+                color: Theme.inkMuted
+                font.bold: true
+            }
+            ExpressiveText {
+                Layout.fillWidth: true
+                text: qsTr("日本語 • Français • Español • العربية • 🚀 Spring")
+                role: "title"
+                mode: "chars"
+                staggerMs: 18
+                revealed: page.textRevealed
             }
         }
     }

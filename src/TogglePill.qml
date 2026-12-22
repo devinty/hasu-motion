@@ -6,8 +6,11 @@ Switch {
 
     property string springPreset: "bouncy"
 
-    implicitWidth: Math.max(track.width + (labelItem.text.length > 0 ? labelItem.implicitWidth + 12 : 0), 56)
-    implicitHeight: Math.max(36, labelItem.implicitHeight + 8)
+    implicitWidth: Math.max(
+        track.width,
+        labelItem.text.length > 0 ? labelItem.implicitWidth : 0
+    ) + control.leftPadding + control.rightPadding
+    implicitHeight: Math.max(36, labelItem.implicitHeight + 8) + control.topPadding + control.bottomPadding
     spacing: 12
     font.pixelSize: Theme.bodySize
 
@@ -37,10 +40,12 @@ Switch {
             opacity: control.enabled ? 1.0 : 0.45
 
             Behavior on color {
+                id: trackColorBehavior
                 enabled: Theme.motionEnabled
                 ColorAnimation { id: trackColorAnim; duration: Theme.scaledDuration(180) }
             }
             Behavior on border.color {
+                id: trackBorderBehavior
                 enabled: Theme.motionEnabled
                 ColorAnimation { id: trackBorderAnim; duration: Theme.scaledDuration(140) }
             }
@@ -59,18 +64,22 @@ Switch {
                 color: control.checked ? Theme.onAccent : Theme.ink
 
                 Behavior on x {
+                    id: thumbXBehavior
                     enabled: Theme.motionEnabled
                     Spring { id: thumbXSpring; preset: control.springPreset }
                 }
                 Behavior on width {
+                    id: thumbWBehavior
                     enabled: Theme.motionEnabled
                     Spring { id: thumbWSpring; preset: "snappy" }
                 }
                 Behavior on height {
+                    id: thumbHBehavior
                     enabled: Theme.motionEnabled
                     Spring { id: thumbHSpring; preset: "snappy" }
                 }
                 Behavior on color {
+                    id: thumbColorBehavior
                     enabled: Theme.motionEnabled
                     ColorAnimation { id: thumbColorAnim; duration: Theme.scaledDuration(150) }
                 }
@@ -81,7 +90,14 @@ Switch {
     Connections {
         target: Theme
         function onMotionEnabledChanged() {
-            if (!Theme.motionEnabled) {
+            var active = Theme.motionEnabled
+            trackColorBehavior.enabled = active
+            trackBorderBehavior.enabled = active
+            thumbXBehavior.enabled = active
+            thumbWBehavior.enabled = active
+            thumbHBehavior.enabled = active
+            thumbColorBehavior.enabled = active
+            if (!active) {
                 if (thumbXSpring.running)
                     thumbXSpring.complete()
                 if (thumbWSpring.running)

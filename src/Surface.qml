@@ -29,12 +29,14 @@ Pane {
 
     background: Rectangle {
         id: bg
+        readonly property real safeRadius: isFinite(control.cornerRadius) ? Math.max(0, control.cornerRadius) : 0
+        readonly property int safeElevation: isFinite(control.elevation) ? Math.max(0, control.elevation) : 0
         color: control.resolvedColor
-        radius: control.cornerRadius
-        border.width: control.outlined ? 1 : (control.elevation > 0 ? 1 : 0)
+        radius: safeRadius
+        border.width: control.outlined ? 1 : (safeElevation > 0 ? 1 : 0)
         border.color: control.outlined
             ? Theme.outline
-            : Qt.rgba(Theme.ink.r, Theme.ink.g, Theme.ink.b, Math.min(0.18, 0.05 * control.elevation))
+            : Qt.rgba(Theme.ink.r, Theme.ink.g, Theme.ink.b, Math.min(0.18, 0.05 * safeElevation))
 
         Behavior on color {
             id: colorBehavior
@@ -70,9 +72,9 @@ Pane {
                 bg.border.color = Qt.binding(function() {
                     return control.outlined
                         ? Theme.outline
-                        : Qt.rgba(Theme.ink.r, Theme.ink.g, Theme.ink.b, Math.min(0.18, 0.05 * control.elevation))
+                        : Qt.rgba(Theme.ink.r, Theme.ink.g, Theme.ink.b, Math.min(0.18, 0.05 * bg.safeElevation))
                 })
-                bg.radius = Qt.binding(function() { return control.cornerRadius })
+                bg.radius = Qt.binding(function() { return bg.safeRadius })
             } else {
                 colorBehavior.enabled = Qt.binding(function() { return control.animateTone && Theme.motionEnabled })
                 borderColorBehavior.enabled = Qt.binding(function() { return control.animateTone && Theme.motionEnabled })

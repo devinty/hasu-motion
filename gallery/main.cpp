@@ -1,9 +1,12 @@
+#include <QDir>
 #include <QGuiApplication>
+#include <QImage>
 #include <QQmlApplicationEngine>
 #include <QQuickWindow>
 #include <QTimer>
 #include <QVariantList>
 #include <QtQml/qqmlextensionplugin.h>
+#include <functional>
 #include <memory>
 
 Q_IMPORT_QML_PLUGIN(Hasu_MotionPlugin)
@@ -14,7 +17,9 @@ int main(int argc, char **argv) {
     engine.load(QUrl(QStringLiteral("qrc:/Main.qml")));
     if (engine.rootObjects().isEmpty())
         return 1;
-    if (app.arguments().contains(QStringLiteral("--smoke"))) {
+
+    const QStringList args = app.arguments();
+    if (args.contains(QStringLiteral("--smoke"))) {
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
         if (!window)
             return 1;
@@ -29,6 +34,59 @@ int main(int argc, char **argv) {
             }
         }, Qt::QueuedConnection);
         QTimer::singleShot(15000, &app, [&] { app.exit(2); });
+    } else if (args.contains(QStringLiteral("--capture-dir"))) {
+        const int idx = args.indexOf(QStringLiteral("--capture-dir"));
+        if (idx + 1 >= args.size())
+            return 2;
+        const QString outDir = args.at(idx + 1);
+        QDir().mkpath(outDir);
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
+        auto *theme = engine.singletonInstance<QObject *>("Hasu.Motion", "Theme");
+        if (!window || !theme)
+            return 1;
+
+        struct Shot {
+            const char *name;
+            int page;
+            int w;
+            int h;
+            bool dark;
+            bool reduced;
+        };
+        const QList<Shot> shots = {
+            {"workspace_1024x768_dark.png", 1, 1024, 768, true, true},
+            {"workspace_1366x768_light.png", 1, 1366, 768, false, true},
+            {"workspace_1920x1080_dark.png", 1, 1920, 1080, true, true},
+            {"navigation_1366x768_dark.png", 2, 1366, 768, true, true},
+            {"layouts_1024x768_dark.png", 10, 1024, 768, true, true},
+            {"layouts_560x760_narrow.png", 10, 560, 760, true, true},
+            {"typography_1024x768_dark.png", 7, 1024, 768, true, true},
+            {"shaders_1024x768_light.png", 8, 1024, 768, false, true},
+        };
+
+        auto step = std::make_shared<int>(0);
+        auto runShot = std::make_shared<std::function<void()>>();
+        *runShot = [window, theme, outDir, shots, step, runShot, &app]() {
+            if (*step >= shots.size()) {
+                app.quit();
+                return;
+            }
+            const Shot &s = shots.at(*step);
+            theme->setProperty("reducedMotion", s.reduced);
+            theme->setProperty("dark", s.dark);
+            window->setProperty("currentPage", s.page);
+            window->setMinimumSize(QSize(qMin(s.w, 760), qMin(s.h, 540)));
+            window->resize(s.w, s.h);
+            QTimer::singleShot(140, window, [window, outDir, s, step, runShot]() {
+                const QImage img = window->grabWindow();
+                if (!img.isNull())
+                    img.save(outDir + QLatin1Char('/') + QString::fromLatin1(s.name));
+                ++(*step);
+                (*runShot)();
+            });
+        };
+        QTimer::singleShot(180, window, [runShot]() { (*runShot)(); });
+        QTimer::singleShot(25000, &app, [&] { app.exit(3); });
     }
     return app.exec();
 }

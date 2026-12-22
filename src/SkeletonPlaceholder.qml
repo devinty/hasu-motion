@@ -58,7 +58,7 @@ Item {
     Rectangle {
         id: placeholder
         anchors.fill: parent
-        radius: Math.max(0, root.cornerRadius)
+        radius: isFinite(root.cornerRadius) ? Math.max(0, root.cornerRadius) : 0
         color: root._baseColor
         opacity: Theme.motionEnabled ? (1.0 - root._contentOpacity) : (root.loading ? 1.0 : 0.0)
         visible: opacity > 0.01

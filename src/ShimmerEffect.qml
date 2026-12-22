@@ -23,11 +23,14 @@ Item {
         && !_shaderError
 
     readonly property real _clampedIntensity: isFinite(intensity) ? Math.max(0.0, Math.min(1.0, intensity)) : 0.0
+    readonly property real _safeBandWidth: isFinite(bandWidth) ? Math.max(0.02, bandWidth) : 0.22
+    readonly property real _safeRadius: isFinite(cornerRadius) ? Math.max(0.0, cornerRadius) : 0.0
     property real _progress: -0.35
 
     SequentialAnimation {
         running: root.running && Theme.motionEnabled && root.visible
             && root.opacity > 0.001 && root._clampedIntensity > 0.001
+            && root.width > 0 && root.height > 0
         loops: Animation.Infinite
 
         NumberAnimation {
@@ -45,7 +48,7 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        radius: root.cornerRadius
+        radius: root._safeRadius
         color: "transparent"
         clip: true
 
@@ -60,11 +63,11 @@ Item {
             sourceComponent: ShaderEffect {
                 id: fx
                 property real uProgress: Theme.motionEnabled ? root._progress : 0.5
-                property real uWidth: isFinite(root.bandWidth) ? Math.max(0.02, root.bandWidth) : 0.22
+                property real uWidth: root._safeBandWidth
                 property real uIntensity: Theme.motionEnabled ? root._clampedIntensity : root._clampedIntensity * 0.35
                 property color uColor: root.color
                 property size uSize: Qt.size(Math.max(1, root.width), Math.max(1, root.height))
-                property real uRadius: isFinite(root.cornerRadius) ? Math.max(0, root.cornerRadius) : 0
+                property real uRadius: root._safeRadius
                 fragmentShader: "qrc:/hasu/motion/sheen.frag.qsb"
                 onStatusChanged: root._shaderError = (fx.status === ShaderEffect.Error)
                 Component.onCompleted: root._shaderError = (fx.status === ShaderEffect.Error)
@@ -78,7 +81,7 @@ Item {
             visible: !root.shaderActive && root.running
 
             Rectangle {
-                width: Math.max(40, softwareFallback.width * root.bandWidth * 1.6)
+                width: Math.max(40, softwareFallback.width * root._safeBandWidth * 1.6)
                 height: softwareFallback.height * 1.4
                 anchors.verticalCenter: parent.verticalCenter
                 x: (Theme.motionEnabled ? root._progress : 0.5) * softwareFallback.width - width * 0.5

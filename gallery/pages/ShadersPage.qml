@@ -89,10 +89,12 @@ Control {
 
                 RowLayout {
                     Layout.fillWidth: true
+                    spacing: Theme.spaceSm
                     Label {
                         text: qsTr("AuroraGlow")
                         color: Theme.ink
                         font.bold: true
+                        elide: Text.ElideRight
                         Layout.fillWidth: true
                     }
                     TogglePill {
@@ -144,10 +146,12 @@ Control {
 
                 RowLayout {
                     Layout.fillWidth: true
+                    spacing: Theme.spaceSm
                     Label {
                         text: qsTr("ShimmerEffect")
                         color: Theme.ink
                         font.bold: true
+                        elide: Text.ElideRight
                         Layout.fillWidth: true
                     }
                     TogglePill {

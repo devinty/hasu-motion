@@ -53,13 +53,17 @@ Surface {
         return delta < 0 ? -damped : damped
     }
 
+    readonly property real _safeDismissDistance: isFinite(dismissDistance) ? Math.max(1, dismissDistance) : 360
+    readonly property real _safeDismissThreshold: isFinite(dismissThreshold) ? Math.max(1, dismissThreshold) : 120
+    readonly property real _safeMaxElastic: isFinite(maxElasticOffset) ? Math.max(0, maxElasticOffset) : 90
+
     tone: "elevated"
     outlined: true
-    activeFocusOnTab: true
+    activeFocusOnTab: !_isDismissed || activeFocus
     Accessible.role: Accessible.Pane
 
     opacity: dismissible && (_isDismissed || _wasDismissed)
-        ? Math.max(0.0, 1.0 - Math.abs(springX.value) / Math.max(1, dismissDistance))
+        ? Math.max(0.0, 1.0 - Math.abs(springX.value) / _safeDismissDistance)
         : 1.0
 
     rotation: Theme.motionEnabled
@@ -110,7 +114,7 @@ Surface {
     Keys.onLeftPressed: function(event) {
         if (dismissible) {
             _isDismissed = true
-            springX.retarget(-dismissDistance, -420)
+            springX.retarget(-_safeDismissDistance, -420)
             dismissed(-1)
         } else {
             springX.impulse(-380)
@@ -121,7 +125,7 @@ Surface {
     Keys.onRightPressed: function(event) {
         if (dismissible) {
             _isDismissed = true
-            springX.retarget(dismissDistance, 420)
+            springX.retarget(_safeDismissDistance, 420)
             dismissed(1)
         } else {
             springX.impulse(380)
@@ -153,11 +157,11 @@ Surface {
                 var vx = root.allowHorizontal ? root._clampVelocity(root._lastVx) : 0
                 var vy = root.allowVertical ? root._clampVelocity(root._lastVy) : 0
                 var projectedX = springX.value + vx * 0.14
-                if (root.dismissible && Math.abs(projectedX) >= root.dismissThreshold) {
+                if (root.dismissible && Math.abs(projectedX) >= root._safeDismissThreshold) {
                     var dir = projectedX >= 0 ? 1 : -1
                     root._isDismissed = true
                     root._wasDismissed = false
-                    springX.retarget(dir * root.dismissDistance, vx)
+                    springX.retarget(dir * root._safeDismissDistance, vx)
                     springY.retarget(springY.value + vy * 0.08, vy)
                     root.dismissed(dir)
                 } else {
@@ -175,11 +179,11 @@ Surface {
                 return
             if (root.allowHorizontal) {
                 var rawX = root._dragOriginX + activeTranslation.x
-                springX.snap(root.dismissible ? rawX : root._rubberBand(rawX, root.maxElasticOffset))
+                springX.snap(root.dismissible ? rawX : root._rubberBand(rawX, root._safeMaxElastic))
             }
             if (root.allowVertical) {
                 var rawY = root._dragOriginY + activeTranslation.y
-                springY.snap(root._rubberBand(rawY, root.maxElasticOffset * 0.65))
+                springY.snap(root._rubberBand(rawY, root._safeMaxElastic * 0.65))
             }
             root._lastVx = root._clampVelocity(centroid.velocity.x)
             root._lastVy = root._clampVelocity(centroid.velocity.y)

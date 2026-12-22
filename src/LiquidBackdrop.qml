@@ -24,7 +24,8 @@ Item {
         && !_shaderError
 
     readonly property real _clampedIntensity: isFinite(intensity) ? Math.max(0.0, Math.min(1.0, intensity)) : 0.0
-    readonly property bool _pointerActive: root.interactive && Theme.motionEnabled
+    readonly property real _safeRadius: isFinite(cornerRadius) ? Math.max(0.0, cornerRadius) : 0.0
+    readonly property bool _pointerActive: root.enabled && root.interactive && Theme.motionEnabled
     readonly property bool _animating: Theme.motionEnabled && root.visible && root.opacity > 0.001
         && root._clampedIntensity > 0.001 && isFinite(root.speed) && root.speed !== 0
         && root.width > 0 && root.height > 0
@@ -84,7 +85,7 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        radius: root.cornerRadius
+        radius: root._safeRadius
         color: root.shaderActive ? "transparent" : root.baseColor
         clip: true
 
@@ -104,7 +105,7 @@ Item {
                 property color uPrimary: root.primaryColor
                 property color uSecondary: root.secondaryColor
                 property real uIntensity: root._clampedIntensity
-                property real uRadius: isFinite(root.cornerRadius) ? Math.max(0, root.cornerRadius) : 0
+                property real uRadius: root._safeRadius
                 property size uSize: Qt.size(Math.max(1, root.width), Math.max(1, root.height))
                 fragmentShader: "qrc:/hasu/motion/aurora.frag.qsb"
                 onStatusChanged: root._shaderError = (fx.status === ShaderEffect.Error)

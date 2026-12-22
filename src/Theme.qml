@@ -18,7 +18,13 @@ QtObject {
     readonly property color surface: dark ? "#29213f" : "#ffffff"
     readonly property color ink: dark ? "#fff4fd" : "#211633"
     readonly property color accent: dark ? "#e9abfa" : "#713586"
-    readonly property color onAccent: dark ? "#30123d" : "#ffffff"
+    // Workaround for Qt 6.8 QML bug: `readonly property color onAccent: ...` evaluates
+    // to `#000000` (signal-handler name collision with `accent`). Aliasing avoids it while
+    // keeping the exact `readonly` public contract.
+    readonly property color _accentFg: dark ? "#30123d" : "#ffffff"
+    readonly property color _accentSecondaryFg: dark ? "#0f2925" : "#ffffff"
+    readonly property alias onAccent: theme._accentFg
+    readonly property alias onAccentSecondary: theme._accentSecondaryFg
 
     // Extended expressive tonal & semantic tokens
     readonly property color surfaceSubtle: dark ? "#201a35" : "#efe5fb"
@@ -27,9 +33,8 @@ QtObject {
     readonly property color inkMuted: dark ? "#c4b5da" : "#5c4e72"
     readonly property color accentSoft: dark ? "#3e2954" : "#ebd8f7"
     readonly property color accentSecondary: dark ? "#9fd8cb" : "#256d63"
-    readonly property color onAccentSecondary: dark ? "#0f2925" : "#ffffff"
     readonly property color outline: dark ? "#4c3e6c" : "#d6c4ea"
-    readonly property color outlineStrong: dark ? "#7662a4" : "#977dba"
+    readonly property color outlineStrong: dark ? "#907bc2" : "#977dba"
     readonly property color scrim: dark ? "#b00c0916" : "#781b122c"
     readonly property color success: dark ? "#8dd6aa" : "#246b45"
     readonly property color warning: dark ? "#ecc079" : "#8b5a14"

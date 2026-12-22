@@ -32,6 +32,8 @@ set(HASU_MOTION_QML_FILES
     InteractiveCard
     SkeletonPlaceholder
     NavigationHost
+    ProgressTrack
+    SegmentedControl
 )
 
 set_source_files_properties(src/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)

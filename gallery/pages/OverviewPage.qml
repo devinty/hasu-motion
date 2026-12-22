@@ -58,7 +58,7 @@ Control {
 
             GridLayout {
                 Layout.fillWidth: true
-                columns: 4
+                columns: page.width < 640 ? 2 : 4
                 columnSpacing: Theme.spaceSm
                 rowSpacing: Theme.spaceSm
 
@@ -122,6 +122,8 @@ Control {
             delegate: Surface {
                 required property var modelData
                 Layout.fillWidth: true
+                Layout.preferredWidth: 0
+                Layout.minimumWidth: 0
                 Layout.preferredHeight: 110
                 tone: modelData.tone
                 elevation: modelData.elev

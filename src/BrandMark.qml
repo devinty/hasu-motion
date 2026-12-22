@@ -6,14 +6,16 @@ Item {
     property real size: 32
     property bool breathing: false
 
-    implicitWidth: size
-    implicitHeight: size
+    readonly property real _safeSize: isFinite(size) ? Math.max(0, size) : 32
+
+    implicitWidth: _safeSize
+    implicitHeight: _safeSize
 
     Image {
         id: markImage
         anchors.fill: parent
         source: "qrc:/hasu/motion/mark.svg"
-        sourceSize: Qt.size(Math.max(16, Math.round(root.size * 2)), Math.max(16, Math.round(root.size * 2)))
+        sourceSize: Qt.size(Math.max(16, Math.round(root._safeSize * 2)), Math.max(16, Math.round(root._safeSize * 2)))
         fillMode: Image.PreserveAspectFit
         smooth: true
 

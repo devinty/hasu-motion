@@ -29,10 +29,7 @@ ApplicationWindow {
         { title: qsTr("Layouts"), subtitle: qsTr("Adaptive unequal Surfaces"), source: "qrc:/pages/LayoutsPage.qml" }
     ]
 
-    readonly property bool shaderSupported: GraphicsInfo.api !== GraphicsInfo.Software
-        && GraphicsInfo.api !== GraphicsInfo.Null
-        && GraphicsInfo.api !== GraphicsInfo.NullRhi
-        && GraphicsInfo.api !== GraphicsInfo.Unknown
+    readonly property bool shaderSupported: rendererProbe.shaderSupported
 
     Behavior on color {
         enabled: Theme.motionEnabled
@@ -43,6 +40,16 @@ ApplicationWindow {
         anchors.fill: parent
         anchors.margins: Theme.spaceMd
         spacing: Theme.spaceMd
+
+        // Probe GraphicsInfo on a scene-graph Item (not ApplicationWindow) for accurate API reporting.
+        Item {
+            id: rendererProbe
+            visible: false
+            readonly property bool shaderSupported: GraphicsInfo.api !== GraphicsInfo.Software
+                && GraphicsInfo.api !== GraphicsInfo.Null
+                && GraphicsInfo.api !== GraphicsInfo.NullRhi
+                && GraphicsInfo.api !== GraphicsInfo.Unknown
+        }
 
         // Navigation & global motion controls rail
         Surface {
