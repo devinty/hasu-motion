@@ -57,6 +57,13 @@ set(HASU_MOTION_QML_FILES
     DistributionBar
     BarSeries
     Sparkline
+    StateView
+    CheckControl
+    RadioControl
+    ValueSlider
+    MotionPopover
+    DragHandle
+    DropIndicator
 )
 
 set_source_files_properties(src/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
@@ -74,6 +81,45 @@ qt_add_shaders(hasu_motion motion_shaders PREFIX "/hasu/motion" BASE "${CMAKE_CU
     FILES assets/glow.frag assets/aurora.frag assets/sheen.frag)
 qt_add_resources(hasu_motion motion_assets PREFIX "/hasu/motion" BASE assets FILES assets/mark.svg)
 add_library(Hasu::Motion ALIAS hasu_motionplugin)
+
+option(HASU_MOTION_INSTALL "Enable CMake install and package-config export rules" OFF)
+if(HASU_MOTION_INSTALL)
+    include(GNUInstallDirs)
+    include(CMakePackageConfigHelpers)
+    set(_hasu_export_targets hasu_motion hasu_motionplugin)
+    foreach(_aux hasu_motionplugin_init hasu_motion_resources_1 hasu_motion_resources_2 hasu_motion_resources_3 hasu_motion_resources_4)
+        if(TARGET ${_aux})
+            list(APPEND _hasu_export_targets ${_aux})
+        endif()
+    endforeach()
+    install(TARGETS ${_hasu_export_targets}
+        EXPORT HasuMotionTargets
+        ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+        LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+        RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
+        OBJECTS DESTINATION "${CMAKE_INSTALL_LIBDIR}/hasu_motion_objects"
+    )
+    install(EXPORT HasuMotionTargets
+        FILE HasuMotionTargets.cmake
+        NAMESPACE HasuMotion::
+        DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/HasuMotion"
+    )
+    configure_package_config_file(
+        "${CMAKE_CURRENT_SOURCE_DIR}/cmake/HasuMotionConfig.cmake.in"
+        "${CMAKE_CURRENT_BINARY_DIR}/HasuMotionConfig.cmake"
+        INSTALL_DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/HasuMotion"
+    )
+    write_basic_package_version_file(
+        "${CMAKE_CURRENT_BINARY_DIR}/HasuMotionConfigVersion.cmake"
+        VERSION "${PROJECT_VERSION}"
+        COMPATIBILITY SameMinorVersion
+    )
+    install(FILES
+        "${CMAKE_CURRENT_BINARY_DIR}/HasuMotionConfig.cmake"
+        "${CMAKE_CURRENT_BINARY_DIR}/HasuMotionConfigVersion.cmake"
+        DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/HasuMotion"
+    )
+endif()
 
 if(PROJECT_IS_TOP_LEVEL)
     qt_add_executable(hasu-gallery gallery/main.cpp)
