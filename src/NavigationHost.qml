@@ -27,12 +27,17 @@ Item {
             _activeDir = dir
         else
             _activeDir = direction
-        if (!Theme.motionEnabled) {
+        if (!Theme.motionEnabled || !visible) {
             transitionSpring.snap(1.0)
             return
         }
         transitionSpring.snap(0.0)
         transitionSpring.retarget(1.0, 0.0)
+    }
+
+    onVisibleChanged: {
+        if (!visible && transitionSpring.running)
+            transitionSpring.snap(1.0)
     }
 
     SpringDynamics {
@@ -82,7 +87,7 @@ Item {
 
         transform: Translate {
             x: Theme.motionEnabled
-                ? (1.0 - transitionSpring.value) * root.slideDistance * root._activeDir
+                ? (1.0 - transitionSpring.value) * (isFinite(root.slideDistance) ? root.slideDistance : 0) * root._activeDir
                 : 0
         }
     }

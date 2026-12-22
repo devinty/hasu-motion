@@ -30,6 +30,14 @@ Item {
     readonly property real clampedProgress: Math.max(0.0, Math.min(1.0, progress))
     readonly property bool settled: Math.abs(progress - (expanded ? 1.0 : 0.0)) < 0.002
 
+    readonly property real _safeCompactW: isFinite(compactWidth) ? Math.max(1, compactWidth) : 160
+    readonly property real _safeCompactH: isFinite(compactHeight) ? Math.max(1, compactHeight) : 48
+    readonly property real _safeCompactR: isFinite(compactRadius) ? Math.max(0, compactRadius) : 0
+    readonly property real _safeExpandedW: isFinite(expandedWidth) ? Math.max(1, expandedWidth) : 360
+    readonly property real _safeExpandedH: isFinite(expandedHeight) ? Math.max(1, expandedHeight) : 280
+    readonly property real _safeExpandedR: isFinite(expandedRadius) ? Math.max(0, expandedRadius) : 0
+    readonly property real _safeBorderW: isFinite(borderWidth) ? Math.max(0, borderWidth) : 0
+
     function open() {
         expanded = true
     }
@@ -42,8 +50,8 @@ Item {
         expanded = !expanded
     }
 
-    implicitWidth: flowLayout ? morphBox.width : compactWidth
-    implicitHeight: flowLayout ? morphBox.height : compactHeight
+    implicitWidth: flowLayout ? morphBox.width : _safeCompactW
+    implicitHeight: flowLayout ? morphBox.height : _safeCompactH
     z: (expanded || !settled) ? 10 : 0
 
     Keys.onEscapePressed: function(event) {
@@ -77,9 +85,9 @@ Item {
         id: morphBox
 
         readonly property real t: root.clampedProgress
-        width: Math.max(1, root.compactWidth + (root.expandedWidth - root.compactWidth) * root.progress)
-        height: Math.max(1, root.compactHeight + (root.expandedHeight - root.compactHeight) * root.progress)
-        radius: Math.max(0, root.compactRadius + (root.expandedRadius - root.compactRadius) * t)
+        width: Math.max(1, root._safeCompactW + (root._safeExpandedW - root._safeCompactW) * root.progress)
+        height: Math.max(1, root._safeCompactH + (root._safeExpandedH - root._safeCompactH) * root.progress)
+        radius: Math.max(0, root._safeCompactR + (root._safeExpandedR - root._safeCompactR) * t)
 
         color: Qt.rgba(
             root.compactColor.r + (root.expandedColor.r - root.compactColor.r) * t,
@@ -87,7 +95,7 @@ Item {
             root.compactColor.b + (root.expandedColor.b - root.compactColor.b) * t,
             root.compactColor.a + (root.expandedColor.a - root.compactColor.a) * t
         )
-        border.width: root.borderWidth
+        border.width: root._safeBorderW
         border.color: root.borderColor
         clip: true
 
@@ -97,9 +105,9 @@ Item {
             switch (root.expandAnchor) {
             case "topRight":
             case "bottomRight":
-                return root.compactWidth - width
+                return root._safeCompactW - width
             case "center":
-                return (root.compactWidth - width) * 0.5
+                return (root._safeCompactW - width) * 0.5
             case "topLeft":
             case "bottomLeft":
             default:
@@ -112,9 +120,9 @@ Item {
             switch (root.expandAnchor) {
             case "bottomLeft":
             case "bottomRight":
-                return root.compactHeight - height
+                return root._safeCompactH - height
             case "center":
-                return (root.compactHeight - height) * 0.5
+                return (root._safeCompactH - height) * 0.5
             case "topLeft":
             case "topRight":
             default:

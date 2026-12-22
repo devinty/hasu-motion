@@ -12,6 +12,7 @@ Item {
 
     property real progress: shown ? 1.0 : 0.0
     readonly property real clampedProgress: Math.max(0.0, Math.min(1.0, progress))
+    readonly property real _safeDistance: isFinite(distance) ? distance : 24
     readonly property bool settled: Math.abs(progress - (shown ? 1.0 : 0.0)) < 0.002
 
     default property alias contentData: container.data
@@ -60,6 +61,7 @@ Item {
         anchors.fill: parent
         implicitWidth: childrenRect.width
         implicitHeight: childrenRect.height
+        enabled: root.shown
 
         opacity: Theme.motionEnabled ? root.clampedProgress : (root.shown ? 1.0 : 0.0)
         scale: {
@@ -75,18 +77,18 @@ Item {
                 if (!Theme.motionEnabled)
                     return 0
                 if (root.mode === "slideLeft")
-                    return (1.0 - root.progress) * root.distance
+                    return (1.0 - root.progress) * root._safeDistance
                 if (root.mode === "slideRight")
-                    return -(1.0 - root.progress) * root.distance
+                    return -(1.0 - root.progress) * root._safeDistance
                 return 0
             }
             y: {
                 if (!Theme.motionEnabled)
                     return 0
                 if (root.mode === "slideUp")
-                    return (1.0 - root.progress) * root.distance
+                    return (1.0 - root.progress) * root._safeDistance
                 if (root.mode === "slideDown")
-                    return -(1.0 - root.progress) * root.distance
+                    return -(1.0 - root.progress) * root._safeDistance
                 return 0
             }
         }

@@ -127,10 +127,10 @@ QtObject {
             x1 = cDecay * (x0 + b * dt)
             v1 = cDecay * (b - omega0 * (x0 + b * dt))
         } else {
-            // Overdamped
+            // Overdamped (Vieta's formula avoids catastrophic cancellation for large zeta; r1*r2 = omega0^2)
             var rootTerm = Math.sqrt(zeta * zeta - 1.0)
-            var r1 = -omega0 * (zeta - rootTerm)
             var r2 = -omega0 * (zeta + rootTerm)
+            var r1 = (omega0 * omega0) / r2
             var denom = r1 - r2
             var c2 = (r1 * x0 - v0) / denom
             var c1 = x0 - c2

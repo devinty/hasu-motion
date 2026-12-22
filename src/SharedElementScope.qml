@@ -117,7 +117,7 @@ Item {
     }
 
     function _startOrRetarget(heroId, target) {
-        if (!Theme.motionEnabled) {
+        if (!Theme.motionEnabled || !scope.visible) {
             if (_activeProxies[heroId]) {
                 _activeProxies[heroId].finishImmediately()
                 delete _activeProxies[heroId]
@@ -126,7 +126,7 @@ Item {
             return
         }
 
-        if (target.width <= 0 || target.height <= 0) {
+        if (!isFinite(target.width) || !isFinite(target.height) || target.width <= 0 || target.height <= 0) {
             target._flying = false
             return
         }
@@ -155,17 +155,19 @@ Item {
             targetElement: target,
             startX: start.x,
             startY: start.y,
-            startWidth: start.width,
-            startHeight: start.height,
-            startRadius: start.radius,
+            startWidth: Math.max(1, isFinite(start.width) ? start.width : 1),
+            startHeight: Math.max(1, isFinite(start.height) ? start.height : 1),
+            startRadius: isFinite(start.radius) ? Math.max(0, start.radius) : 0,
             startColor: start.color,
             startBorderColor: start.borderColor,
-            startBorderWidth: start.borderWidth,
+            startBorderWidth: isFinite(start.borderWidth) ? Math.max(0, start.borderWidth) : 0,
             startLabel: start.label,
             startLabelColor: start.labelColor,
             startDelegate: start.contentDelegate,
             targetX: pt.x,
-            targetY: pt.y
+            targetY: pt.y,
+            targetWidth: Math.max(1, target.width),
+            targetHeight: Math.max(1, target.height)
         })
         if (proxy) {
             _activeProxies[heroId] = proxy
@@ -227,6 +229,8 @@ Item {
 
             property real targetX: 0
             property real targetY: 0
+            property real targetWidth: 40
+            property real targetHeight: 40
 
             property bool _launched: false
             property bool _finished: false
@@ -244,16 +248,30 @@ Item {
             function _applyTargetGeometry(nx, ny) {
                 if (!targetElement)
                     return
+                var tw = Math.max(1, isFinite(targetElement.width) ? targetElement.width : 1)
+                var th = Math.max(1, isFinite(targetElement.height) ? targetElement.height : 1)
                 targetX = nx
                 targetY = ny
+                targetWidth = tw
+                targetHeight = th
                 x = targetX
                 y = targetY
-                width = Math.max(1, targetElement.width)
-                height = Math.max(1, targetElement.height)
-                radius = targetElement.radius
+                width = tw
+                height = th
+                radius = isFinite(targetElement.radius) ? Math.max(0, targetElement.radius) : 0
                 color = targetElement.color
                 border.color = targetElement.borderColor
-                border.width = targetElement.borderWidth
+                border.width = isFinite(targetElement.borderWidth) ? Math.max(0, targetElement.borderWidth) : 0
+            }
+
+            Component.onDestruction: {
+                if (!_finished) {
+                    _finished = true
+                    if (targetElement)
+                        targetElement._flying = false
+                    if (scope._activeProxies[heroId] === proxy)
+                        delete scope._activeProxies[heroId]
+                }
             }
 
             function launch() {
@@ -354,27 +372,33 @@ Item {
                         proxy.finishImmediately()
                         return
                     }
-                    // Track live target position/size if layout moved it mid-flight.
+                    // Track live target position/size if layout moved or resized it mid-flight.
                     var livePt = proxy.targetElement.mapToItem(scope, 0, 0)
+                    var liveW = Math.max(1, isFinite(proxy.targetElement.width) ? proxy.targetElement.width : 1)
+                    var liveH = Math.max(1, isFinite(proxy.targetElement.height) ? proxy.targetElement.height : 1)
                     if (isFinite(livePt.x) && isFinite(livePt.y)) {
-                        if (Math.abs(livePt.x - proxy.targetX) > 0.5 || Math.abs(livePt.y - proxy.targetY) > 0.5
-                                || Math.abs(proxy.targetElement.width - proxy.width) > 0.5
-                                || Math.abs(proxy.targetElement.height - proxy.height) > 0.5) {
-                            if (Math.abs(livePt.x - proxy.targetX) > 0.5) {
-                                proxy.targetX = livePt.x
-                                proxy.x = livePt.x
-                            }
-                            if (Math.abs(livePt.y - proxy.targetY) > 0.5) {
-                                proxy.targetY = livePt.y
-                                proxy.y = livePt.y
-                            }
+                        if (Math.abs(livePt.x - proxy.targetX) > 0.5) {
+                            proxy.targetX = livePt.x
+                            proxy.x = livePt.x
                         }
+                        if (Math.abs(livePt.y - proxy.targetY) > 0.5) {
+                            proxy.targetY = livePt.y
+                            proxy.y = livePt.y
+                        }
+                    }
+                    if (Math.abs(liveW - proxy.targetWidth) > 0.5) {
+                        proxy.targetWidth = liveW
+                        proxy.width = liveW
+                    }
+                    if (Math.abs(liveH - proxy.targetHeight) > 0.5) {
+                        proxy.targetHeight = liveH
+                        proxy.height = liveH
                     }
 
                     var dx = Math.abs(proxy.x - proxy.targetX)
                     var dy = Math.abs(proxy.y - proxy.targetY)
-                    var dw = Math.abs(proxy.width - proxy.targetElement.width)
-                    var dh = Math.abs(proxy.height - proxy.targetElement.height)
+                    var dw = Math.abs(proxy.width - proxy.targetWidth)
+                    var dh = Math.abs(proxy.height - proxy.targetHeight)
                     if (dx < 0.75 && dy < 0.75 && dw < 0.75 && dh < 0.75
                             && !xSpring.running && !ySpring.running && !wSpring.running && !hSpring.running
                             && !colorAnim.running) {

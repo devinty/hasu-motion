@@ -71,19 +71,35 @@ Item {
     readonly property bool _useTokenFlow: Theme.motionEnabled && !numeric && (mode === "words" || mode === "chars")
     readonly property bool _useMorph: Theme.motionEnabled && !numeric && mode === "morph"
 
+    function _isCombiningCode(code) {
+        return (code >= 0x0300 && code <= 0x036F)
+            || (code >= 0x1AB0 && code <= 0x1AFF)
+            || (code >= 0x1DC0 && code <= 0x1DFF)
+            || (code >= 0x20D0 && code <= 0x20FF)
+            || (code >= 0xFE00 && code <= 0xFE0F)
+            || (code >= 0xFE20 && code <= 0xFE2F)
+    }
+
     function _splitCodePoints(str) {
         var out = []
         for (var i = 0; i < str.length; ++i) {
             var code = str.charCodeAt(i)
+            var unit = ""
             if (code >= 0xD800 && code <= 0xDBFF && i + 1 < str.length) {
                 var low = str.charCodeAt(i + 1)
                 if (low >= 0xDC00 && low <= 0xDFFF) {
-                    out.push(str.slice(i, i + 2))
+                    unit = str.slice(i, i + 2)
                     ++i
-                    continue
+                } else {
+                    unit = str.charAt(i)
                 }
+            } else {
+                unit = str.charAt(i)
             }
-            out.push(str.charAt(i))
+            if (out.length > 0 && unit.length === 1 && _isCombiningCode(unit.charCodeAt(0)))
+                out[out.length - 1] += unit
+            else
+                out.push(unit)
         }
         return out
     }
@@ -198,6 +214,13 @@ Item {
         _animatedValue = initVal
         if (_useTokenFlow && revealed)
             _startWave()
+    }
+
+    onVisibleChanged: {
+        if (!visible && _waveActive) {
+            _waveActive = false
+            _waveElapsedMs = _waveDurationMs
+        }
     }
 
     onRevealedChanged: {
