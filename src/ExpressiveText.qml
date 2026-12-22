@@ -21,6 +21,8 @@ Item {
     property alias font: baseText.font
 
     property real _animatedValue: isFinite(value) ? value : 0
+    property real _numericFrom: isFinite(value) ? value : 0
+    property real _numericTarget: isFinite(value) ? value : 0
     property string _morphCurrent: text
     property string _morphPrevious: ""
     property real _morphProgress: 1.0
@@ -56,18 +58,41 @@ Item {
     property real _tracking: _targetTracking
 
     readonly property int _safeDecimals: isFinite(decimals) ? Math.max(0, Math.min(20, Math.round(decimals))) : 0
+    readonly property real _clampedNumericValue: {
+        var raw = isFinite(_animatedValue) ? _animatedValue : (isFinite(value) ? value : 0)
+        var lo = Math.min(_numericFrom, _numericTarget)
+        var hi = Math.max(_numericFrom, _numericTarget)
+        return Math.max(lo, Math.min(hi, raw))
+    }
     readonly property string displayText: numeric
-        ? (prefix + (isFinite(_animatedValue) ? _animatedValue : 0).toFixed(_safeDecimals) + suffix)
+        ? (prefix + _clampedNumericValue.toFixed(_safeDecimals) + suffix)
         : text
 
     readonly property bool _useTokenFlow: Theme.motionEnabled && !numeric && (mode === "words" || mode === "chars")
     readonly property bool _useMorph: Theme.motionEnabled && !numeric && mode === "morph"
 
+    function _splitCodePoints(str) {
+        var out = []
+        for (var i = 0; i < str.length; ++i) {
+            var code = str.charCodeAt(i)
+            if (code >= 0xD800 && code <= 0xDBFF && i + 1 < str.length) {
+                var low = str.charCodeAt(i + 1)
+                if (low >= 0xDC00 && low <= 0xDFFF) {
+                    out.push(str.slice(i, i + 2))
+                    ++i
+                    continue
+                }
+            }
+            out.push(str.charAt(i))
+        }
+        return out
+    }
+
     readonly property var _tokens: {
         if (!_useTokenFlow)
             return []
         if (mode === "chars")
-            return text.split("")
+            return _splitCodePoints(text)
         return text.length > 0 ? text.split(/(\s+)/).filter(function(t) { return t.length > 0 }) : []
     }
 
@@ -104,9 +129,35 @@ Item {
     implicitWidth: _useTokenFlow ? tokenFlow.implicitWidth : baseText.implicitWidth
     implicitHeight: _useTokenFlow ? tokenFlow.implicitHeight : baseText.implicitHeight
 
-    Behavior on _animatedValue {
-        enabled: Theme.motionEnabled && !root._snapping
-        Spring { id: animatedValueSpring; preset: "snappy" }
+    SpringDynamics {
+        id: numericSpring
+        preset: "custom"
+        stiffness: Theme.motionEnabled ? 340 * (0.7 + 0.3 * Theme.effectiveIntensity) : 0
+        dampingRatio: 1.0 // Critically damped: zero overshoot for numeric values/percentages
+        enabled: Theme.motionEnabled && root.numeric
+        onValueChanged: {
+            if (root.numeric)
+                root._animatedValue = value
+        }
+    }
+
+    onValueChanged: {
+        var next = isFinite(value) ? value : 0
+        if (!numeric || !_initialized) {
+            _numericFrom = next
+            _numericTarget = next
+            numericSpring.snap(next)
+            _animatedValue = next
+            return
+        }
+        _numericFrom = _clampedNumericValue
+        _numericTarget = next
+        if (!Theme.motionEnabled) {
+            numericSpring.snap(next)
+            _animatedValue = next
+        } else {
+            numericSpring.retarget(next, 0)
+        }
     }
 
     Behavior on _tracking {
@@ -140,6 +191,11 @@ Item {
 
     Component.onCompleted: {
         _initialized = true
+        var initVal = isFinite(value) ? value : 0
+        _numericFrom = initVal
+        _numericTarget = initVal
+        numericSpring.snap(initVal)
+        _animatedValue = initVal
         if (_useTokenFlow && revealed)
             _startWave()
     }
@@ -176,15 +232,17 @@ Item {
                 root._snapping = true
                 root._waveActive = false
                 root._waveElapsedMs = root._waveDurationMs
-                if (animatedValueSpring.running)
-                    animatedValueSpring.complete()
                 if (trackingSpring.running)
                     trackingSpring.complete()
                 if (simpleProgressSpring.running)
                     simpleProgressSpring.complete()
                 if (baseColorAnim.running)
                     baseColorAnim.complete()
-                root._animatedValue = Qt.binding(function() { return isFinite(root.value) ? root.value : 0 })
+                var snappedVal = isFinite(root.value) ? root.value : 0
+                root._numericFrom = snappedVal
+                root._numericTarget = snappedVal
+                numericSpring.snap(snappedVal)
+                root._animatedValue = snappedVal
                 morphSpring.snap(1.0)
                 root._morphProgress = 1.0
                 root._simpleProgress = Qt.binding(function() { return root.revealed ? 1.0 : 0.0 })
