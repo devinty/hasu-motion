@@ -2191,6 +2191,423 @@ private slots:
         }
         resetTheme(theme);
     }
+
+    void themeProfilesDensityFontScaleAndWcag() {
+        auto relLum = [](const QColor &c) -> double {
+            auto ch = [](double v) { return v <= 0.03928 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4); };
+            return 0.2126 * ch(c.redF()) + 0.7152 * ch(c.greenF()) + 0.0722 * ch(c.blueF());
+        };
+        auto ratio = [&](const QColor &a, const QColor &b) -> double {
+            const double l1 = relLum(a), l2 = relLum(b);
+            return (std::max(l1, l2) + 0.05) / (std::min(l1, l2) + 0.05);
+        };
+
+        QQmlApplicationEngine engine;
+        engine.load(QUrl(QStringLiteral("qrc:/Suite.qml")));
+        auto *theme = getTheme(engine);
+        QVERIFY(theme);
+
+        // Density ordering
+        theme->setProperty("density", QStringLiteral("compact"));
+        const int hCompact = theme->property("controlHeight").toInt();
+        theme->setProperty("density", QStringLiteral("comfortable"));
+        const int hComfort = theme->property("controlHeight").toInt();
+        theme->setProperty("density", QStringLiteral("spacious"));
+        const int hSpacious = theme->property("controlHeight").toInt();
+        QVERIFY(hCompact < hComfort && hComfort < hSpacious);
+
+        // Font scale clamping and NaN guard
+        theme->setProperty("fontScale", 1.5);
+        QCOMPARE(theme->property("bodySize").toInt(), 23); // round(15 * 1.5)
+        theme->setProperty("fontScale", 5.0);
+        QCOMPARE(theme->property("safeFontScale").toReal(), qreal(2.0));
+        theme->setProperty("fontScale", 0.2);
+        QCOMPARE(theme->property("safeFontScale").toReal(), qreal(0.8));
+        theme->setProperty("fontScale", std::numeric_limits<double>::quiet_NaN());
+        QCOMPARE(theme->property("safeFontScale").toReal(), qreal(1.0));
+
+        // Semantic motion policies
+        QVariant pol;
+        QMetaObject::invokeMethod(theme, "motionPolicyParams", Q_RETURN_ARG(QVariant, pol), Q_ARG(QVariant, QStringLiteral("progress")));
+        QCOMPARE(pol.toMap().value(QStringLiteral("dampingRatio")).toReal(), qreal(1.0));
+
+        // All 6 profiles pass WCAG 2.1 in dark & light (highContrast passes AAA >= 7:1 for primary text)
+        const QStringList profiles = {QStringLiteral("legacy"), QStringLiteral("aurora"), QStringLiteral("studio"),
+                                      QStringLiteral("expressive"), QStringLiteral("calm"), QStringLiteral("highContrast")};
+        for (const auto &prof : profiles) {
+            theme->setProperty("profile", prof);
+            for (bool dark : {true, false}) {
+                theme->setProperty("dark", dark);
+                auto col = [&](const char *n) { return theme->property(n).value<QColor>(); };
+                const double minPrimary = (prof == QStringLiteral("highContrast")) ? 7.0 : 4.5;
+                QVERIFY2(ratio(col("ink"), col("canvas")) >= minPrimary, qPrintable(prof));
+                QVERIFY2(ratio(col("ink"), col("surface")) >= minPrimary, qPrintable(prof));
+                QVERIFY2(ratio(col("inkMuted"), col("surface")) >= 4.5, qPrintable(prof));
+                QVERIFY2(ratio(col("onAccent"), col("accent")) >= 4.5, qPrintable(prof));
+                QVERIFY2(ratio(col("onAccentSecondary"), col("accentSecondary")) >= 4.5, qPrintable(prof));
+                QVERIFY2(ratio(col("onAccentTertiary"), col("accentTertiary")) >= 4.5, qPrintable(prof));
+                QVERIFY2(ratio(col("outlineStrong"), col("surface")) >= 3.0, qPrintable(prof));
+                QVERIFY2(ratio(col("success"), col("successSoft")) >= 4.5, qPrintable(prof));
+                QVERIFY2(ratio(col("danger"), col("dangerSoft")) >= 4.5, qPrintable(prof));
+            }
+        }
+        // Reset Theme 2.0 additions
+        theme->setProperty("profile", QStringLiteral("aurora"));
+        theme->setProperty("density", QStringLiteral("comfortable"));
+        theme->setProperty("fontScale", 1.0);
+        resetTheme(theme);
+    }
+
+    void actionVariantsAndLoadingGuard() {
+        QQmlApplicationEngine engine;
+        QQmlComponent comp(&engine);
+        comp.setData(QByteArrayLiteral(
+            "import QtQuick\nimport Hasu.Motion 1.0\n"
+            "Window {\n"
+            "  width: 480; height: 240; visible: true\n"
+            "  property int clicks: 0\n"
+            "  property alias loadBtn: lb\n"
+            "  property alias iconBtn: ib\n"
+            "  property alias destBtn: db\n"
+            "  Action { id: lb; x: 10; y: 10; text: 'Save'; loading: true; onClicked: ++clicks }\n"
+            "  Action { id: ib; x: 160; y: 10; variant: 'icon'; iconText: '+'; Accessible.name: 'Add' }\n"
+            "  Action { id: db; x: 240; y: 10; variant: 'destructive'; text: 'Delete' }\n"
+            "}\n"
+        ), QUrl(QStringLiteral("qrc:/action_variants.qml")));
+        QVERIFY2(comp.status() == QQmlComponent::Ready, qPrintable(comp.errorString()));
+        auto *window = qobject_cast<QQuickWindow *>(comp.create());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+
+        auto *lb = window->property("loadBtn").value<QQuickItem *>();
+        QVERIFY(lb && lb->property("contentItem").value<QQuickItem *>()->property("truncated").isValid());
+        const QPoint pt = lb->mapToScene(QPointF(lb->width() * 0.5, lb->height() * 0.5)).toPoint();
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, pt);
+        QCOMPARE(window->property("clicks").toInt(), 0); // loading blocks repeat clicks
+        QVERIFY(lb->isEnabled()); // consumer enabled state untouched
+
+        delete window;
+    }
+
+    void expressiveTextTokenCapAndSelectable() {
+        QQmlApplicationEngine engine;
+        QQmlComponent comp(&engine);
+        comp.setData(QByteArrayLiteral(
+            "import QtQuick\nimport Hasu.Motion 1.0\n"
+            "Window {\n"
+            "  width: 480; height: 240; visible: true\n"
+            "  property alias big: etBig\n"
+            "  property alias sel: etSel\n"
+            "  ExpressiveText { id: etBig; mode: 'chars'; maxAnimatedTokens: 16; text: 'This string is much longer than sixteen animated tokens by design.' }\n"
+            "  ExpressiveText { id: etSel; mode: 'simple'; selectable: true; tabularNums: true; text: '12345.67' }\n"
+            "}\n"
+        ), QUrl(QStringLiteral("qrc:/et_cap.qml")));
+        QVERIFY2(comp.status() == QQmlComponent::Ready, qPrintable(comp.errorString()));
+        auto *window = qobject_cast<QQuickWindow *>(comp.create());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+
+        auto *big = window->property("big").value<QQuickItem *>();
+        QCOMPARE(big->property("_exceedsTokenLimit").toBool(), true);
+        QCOMPARE(big->property("_useTokenFlow").toBool(), false);
+        QCOMPARE(big->property("_tokens").toList().size(), 0);
+
+        auto *sel = window->property("sel").value<QQuickItem *>();
+        QCOMPARE(sel->property("selectable").toBool(), true);
+        QCOMPARE(sel->property("tabularNums").toBool(), true);
+
+        delete window;
+    }
+
+    void adaptiveLayoutsResponsive() {
+        QQmlApplicationEngine engine;
+        QQmlComponent comp(&engine);
+        comp.setData(QByteArrayLiteral(
+            "import QtQuick\nimport Hasu.Motion 1.0\n"
+            "Window {\n"
+            "  width: 1000; height: 600; visible: true\n"
+            "  property alias split: sp\n"
+            "  property alias grid: gr\n"
+            "  property alias hdr: ph\n"
+            "  PanelHeader { id: ph; width: parent ? parent.width : 900; title: 'Adaptive Heading'; subtitle: 'Sub'; Action { text: 'OK' } }\n"
+            "  AdaptiveSplit {\n"
+            "    id: sp; y: 120; width: 960; height: 240; stackBreakpoint: 720\n"
+            "    firstContent: Item { objectName: 'paneA' }\n"
+            "    secondContent: Item { objectName: 'paneB' }\n"
+            "  }\n"
+            "  AdaptiveGrid { id: gr; y: 380; width: 960; minItemWidth: 220; maxColumns: 4 }\n"
+            "}\n"
+        ), QUrl(QStringLiteral("qrc:/adaptive_layouts.qml")));
+        QVERIFY2(comp.status() == QQmlComponent::Ready, qPrintable(comp.errorString()));
+        auto *window = qobject_cast<QQuickWindow *>(comp.create());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+
+        auto *sp = window->property("split").value<QQuickItem *>();
+        auto *gr = window->property("grid").value<QQuickItem *>();
+        QVERIFY(sp && gr);
+        QCOMPARE(sp->property("stacked").toBool(), false);
+        QCOMPARE(gr->property("computedColumns").toInt(), 4);
+        QVERIFY(sp->property("firstPaneWidth").toReal() >= 220.0);
+        QVERIFY(sp->property("secondPaneWidth").toReal() >= 220.0);
+
+        sp->setWidth(500);
+        gr->setWidth(300);
+        QCOMPARE(sp->property("stacked").toBool(), true);
+        QCOMPARE(gr->property("computedColumns").toInt(), 1);
+        // Pane items survive layout mode transition
+        QVERIFY(sp->findChild<QQuickItem *>(QStringLiteral("paneA")) != nullptr);
+        QVERIFY(sp->findChild<QQuickItem *>(QStringLiteral("paneB")) != nullptr);
+
+        sp->setProperty("singlePane", true);
+        sp->setProperty("selectedPane", 1);
+        QCOMPARE(sp->property("firstPaneWidth").toReal(), qreal(0.0));
+        QCOMPARE(sp->property("secondPaneWidth").toReal(), qreal(500.0));
+
+        delete window;
+    }
+
+    void choiceCardDynamicHeightsAndListView() {
+        QQmlApplicationEngine engine;
+        QQmlComponent comp(&engine);
+        comp.setData(QByteArrayLiteral(
+            "import QtQuick\nimport Hasu.Motion 1.0\n"
+            "Window {\n"
+            "  id: win\n"
+            "  width: 480; height: 640; visible: true\n"
+            "  property int selectedIdx: -1\n"
+            "  property int clicks: 0\n"
+            "  property alias shortCard: c1\n"
+            "  property alias longCard: c2\n"
+            "  property alias hugeCard: c3\n"
+            "  Column {\n"
+            "    width: 440; spacing: 8\n"
+            "    ChoiceCard { id: c1; width: 440; leadingLabel: 'A'; title: 'Short'; selected: win.selectedIdx === 0; onClicked: { ++win.clicks; win.selectedIdx = 0 } }\n"
+            "    ChoiceCard { id: c2; width: 440; leadingLabel: 'B'; title: 'Line1\\nLine2\\n' + 'Long wrapping word sequence '.repeat(22); selected: win.selectedIdx === 1; onClicked: { ++win.clicks; win.selectedIdx = 1 } }\n"
+            "    ChoiceCard { id: c3; width: 440; leadingLabel: 'C'; mono: true; title: 'X'.repeat(5000); selected: win.selectedIdx === 2; onClicked: { ++win.clicks; win.selectedIdx = 2 } }\n"
+            "  }\n"
+            "}\n"
+        ), QUrl(QStringLiteral("qrc:/choice_cards.qml")));
+        QVERIFY2(comp.status() == QQmlComponent::Ready, qPrintable(comp.errorString()));
+        auto *window = qobject_cast<QQuickWindow *>(comp.create());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        QCoreApplication::processEvents();
+
+        auto *c1 = window->property("shortCard").value<QQuickItem *>();
+        auto *c2 = window->property("longCard").value<QQuickItem *>();
+        auto *c3 = window->property("hugeCard").value<QQuickItem *>();
+        QVERIFY(c1 && c2 && c3);
+        QVERIFY(c1->implicitHeight() > 40.0);
+        QVERIFY(c2->implicitHeight() > c1->implicitHeight() * 2.0);
+        QVERIFY(c3->implicitHeight() > c2->implicitHeight());
+
+        // Single click emits exactly 1 activation (no duplicate toggle from indicator)
+        const QPoint p = c1->mapToScene(QPointF(20, c1->height() * 0.5)).toPoint();
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, p);
+        QCOMPARE(window->property("clicks").toInt(), 1);
+        QCOMPARE(window->property("selectedIdx").toInt(), 0);
+
+        delete window;
+    }
+
+    void formsAndFilterChip() {
+        QQmlApplicationEngine engine;
+        QQmlComponent comp(&engine);
+        comp.setData(QByteArrayLiteral(
+            "import QtQuick\nimport Hasu.Motion 1.0\n"
+            "Window {\n"
+            "  width: 480; height: 420; visible: true\n"
+            "  property int toggledCount: 0\n"
+            "  property int removedCount: 0\n"
+            "  property alias search: sf\n"
+            "  property alias field: ef\n"
+            "  property alias chip: fc\n"
+            "  SearchField { id: sf; x: 10; y: 10; width: 300; text: 'abc'; busy: true }\n"
+            "  ExpressiveField { id: ef; x: 10; y: 70; width: 300; label: 'Name'; errorText: 'Required'; clearable: true }\n"
+            "  ExpressiveTextArea { x: 10; y: 160; width: 300; height: 100; mono: true; text: 'Line 1\\nLine 2' }\n"
+            "  FilterChip { id: fc; x: 10; y: 280; text: 'Tag'; removable: true; hasCount: true; count: 7; onToggled: ++toggledCount; onRemoved: ++removedCount }\n"
+            "}\n"
+        ), QUrl(QStringLiteral("qrc:/forms_chips.qml")));
+        QVERIFY2(comp.status() == QQmlComponent::Ready, qPrintable(comp.errorString()));
+        auto *window = qobject_cast<QQuickWindow *>(comp.create());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+
+        auto *sf = window->property("search").value<QQuickItem *>();
+        QVERIFY(QMetaObject::invokeMethod(sf, "clear"));
+        QCOMPARE(sf->property("text").toString(), QString());
+
+        auto *ef = window->property("field").value<QQuickItem *>();
+        QCOMPARE(ef->property("hasError").toBool(), true);
+
+        // Clicking remove button on FilterChip must emit removed() WITHOUT toggled(), and short labels must not truncate
+        auto *fc = window->property("chip").value<QQuickItem *>();
+        QVERIFY(fc->implicitWidth() >= fc->property("contentItem").value<QQuickItem *>()->implicitWidth());
+        const QPoint rmPt = fc->mapToScene(QPointF(fc->width() - 15, fc->height() * 0.5)).toPoint();
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, rmPt);
+        QCOMPARE(window->property("removedCount").toInt(), 1);
+        QCOMPARE(window->property("toggledCount").toInt(), 0);
+
+        delete window;
+    }
+
+    void navigationDialogAndNotifications() {
+        QQmlApplicationEngine engine;
+        QQmlComponent comp(&engine);
+        comp.setData(QByteArrayLiteral(
+            "import QtQuick\nimport Hasu.Motion 1.0\n"
+            "Window {\n"
+            "  width: 640; height: 480; visible: true\n"
+            "  property alias tabs: ts\n"
+            "  property alias crumbs: bc\n"
+            "  property alias dlg: md\n"
+            "  property alias toasts: ns\n"
+            "  TabStrip { id: ts; width: 400; model: ['One', 'Two', { label: 'Dis', disabled: true }, 'Four'] }\n"
+            "  BreadcrumbBar { id: bc; y: 60; model: ['Root', 'Folder', 'Leaf'] }\n"
+            "  MotionDialog { id: md; title: 'Confirm'; description: 'Desc'; primaryText: 'OK'; secondaryText: 'Cancel' }\n"
+            "  NotificationStack { id: ns; y: 120; width: 320; maxVisible: 3 }\n"
+            "}\n"
+        ), QUrl(QStringLiteral("qrc:/nav_dlg_notify.qml")));
+        QVERIFY2(comp.status() == QQmlComponent::Ready, qPrintable(comp.errorString()));
+        auto *window = qobject_cast<QQuickWindow *>(comp.create());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+
+        // TabStrip skips disabled index
+        auto *ts = window->property("tabs").value<QQuickItem *>();
+        QMetaObject::invokeMethod(ts, "_select", Q_ARG(QVariant, 2));
+        QCOMPARE(ts->property("currentIndex").toInt(), 0);
+        QMetaObject::invokeMethod(ts, "_select", Q_ARG(QVariant, 3));
+        QCOMPARE(ts->property("currentIndex").toInt(), 3);
+
+        // MotionDialog open / Escape / close
+        auto *dlg = window->property("dlg").value<QObject *>();
+        QVERIFY(QMetaObject::invokeMethod(dlg, "open"));
+        QTRY_VERIFY(dlg->property("opened").toBool());
+        QVERIFY(QMetaObject::invokeMethod(dlg, "close"));
+        QTRY_VERIFY(!dlg->property("opened").toBool());
+
+        // NotificationStack enforces maxVisible bound
+        auto *ns = window->property("toasts").value<QQuickItem *>();
+        for (int i = 0; i < 6; ++i) {
+            QVariantMap m;
+            m[QStringLiteral("tone")] = QStringLiteral("danger"); // persistent
+            m[QStringLiteral("title")] = QStringLiteral("Msg %1").arg(i);
+            QVariant ret;
+            QMetaObject::invokeMethod(ns, "show", Q_RETURN_ARG(QVariant, ret), Q_ARG(QVariant, m));
+        }
+        QCOMPARE(ns->property("count").toInt(), 3);
+        QMetaObject::invokeMethod(ns, "clear");
+        QCOMPARE(ns->property("count").toInt(), 0);
+
+        delete window;
+    }
+
+    void visualizationPrimitives() {
+        QQmlApplicationEngine engine;
+        QQmlComponent comp(&engine);
+        comp.setData(QByteArrayLiteral(
+            "import QtQuick\nimport Hasu.Motion 1.0\n"
+            "Window {\n"
+            "  width: 640; height: 480; visible: true\n"
+            "  property alias mMissing: mm\n"
+            "  property alias mZero: mz\n"
+            "  property alias ring: pr\n"
+            "  property alias sring: sr\n"
+            "  property alias dist: db\n"
+            "  property alias bars: bs\n"
+            "  property alias spark: sp\n"
+            "  MetricDisplay { id: mm; label: 'Missing'; hasValue: false; value: 42; missingText: '--' }\n"
+            "  MetricDisplay { id: mz; label: 'Zero'; hasValue: true; value: 0 }\n"
+            "  ProgressRing { id: pr; value: 1.5; minimum: 0; maximum: 1; size: 64 }\n"
+            "  SegmentedRing { id: sr; segments: [{ label: 'A', value: 60 }, { label: 'B', value: 40 }] }\n"
+            "  DistributionBar { id: db; width: 240; segments: [{ label: 'X', value: 25 }, { label: 'Y', value: 75 }] }\n"
+            "  BarSeries { id: bs; width: 240; model: [{ label: 'Pos', value: 50 }, { label: 'Neg', value: -20 }] }\n"
+            "  Sparkline { id: sp; width: 240; height: 48; values: [10, null, 30, 50, NaN, 20] }\n"
+            "}\n"
+        ), QUrl(QStringLiteral("qrc:/viz_primitives.qml")));
+        QVERIFY2(comp.status() == QQmlComponent::Ready, qPrintable(comp.errorString()));
+        auto *window = qobject_cast<QQuickWindow *>(comp.create());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+
+        QCOMPARE(window->property("mMissing").value<QQuickItem *>()->property("isValidValue").toBool(), false);
+        QCOMPARE(window->property("mZero").value<QQuickItem *>()->property("isValidValue").toBool(), true);
+        QCOMPARE(window->property("ring").value<QQuickItem *>()->property("normalizedValue").toReal(), qreal(1.0));
+        QCOMPARE(window->property("sring").value<QQuickItem *>()->property("total").toReal(), qreal(100.0));
+        QCOMPARE(window->property("dist").value<QQuickItem *>()->property("total").toReal(), qreal(100.0));
+        QCOMPARE(window->property("bars").value<QQuickItem *>()->property("_minVal").toReal(), qreal(-20.0));
+        QCOMPARE(window->property("bars").value<QQuickItem *>()->property("_maxVal").toReal(), qreal(50.0));
+        QCOMPARE(window->property("spark").value<QQuickItem *>()->property("validCount").toInt(), 4);
+
+        delete window;
+    }
+
+    void largeVirtualizedListPerformance() {
+        QQmlApplicationEngine engine;
+        QQmlComponent comp(&engine);
+        comp.setData(QByteArrayLiteral(
+            "import QtQuick\nimport Hasu.Motion 1.0\n"
+            "Window {\n"
+            "  id: win\n"
+            "  width: 480; height: 400; visible: true\n"
+            "  property int selectedRow: 0\n"
+            "  property alias list: lv\n"
+            "  ListView {\n"
+            "    id: lv; anchors.fill: parent; model: 10000\n"
+            "    delegate: SelectableRow {\n"
+            "      required property int index\n"
+            "      width: lv.width\n"
+            "      title: 'Row ' + index\n"
+            "      selected: index === win.selectedRow\n"
+            "    }\n"
+            "  }\n"
+            "}\n"
+        ), QUrl(QStringLiteral("qrc:/large_list.qml")));
+        QVERIFY2(comp.status() == QQmlComponent::Ready, qPrintable(comp.errorString()));
+        QElapsedTimer timer;
+        timer.start();
+        auto *window = qobject_cast<QQuickWindow *>(comp.create());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        const qint64 initMs = timer.elapsed();
+
+        auto *lv = window->property("list").value<QQuickItem *>();
+        QVERIFY(lv);
+        // Virtualized delegate count must stay strictly bounded, never proportional to 10,000
+        auto *contentItem = lv->property("contentItem").value<QQuickItem *>();
+        QVERIFY(contentItem && contentItem->childItems().size() < 40);
+        qInfo().noquote() << QStringLiteral("BENCH ListView 10k SelectableRow: init %1 ms, live delegates %2")
+                                 .arg(initMs).arg(contentItem->childItems().size());
+        delete window;
+    }
+
+    void popupsLifecycleStress100x() {
+        QQmlApplicationEngine engine;
+        engine.load(QUrl(QStringLiteral("qrc:/Suite.qml")));
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+
+        QElapsedTimer timer;
+        timer.start();
+        for (int i = 0; i < 100; ++i) {
+            auto *d = createQml(engine, window->contentItem(),
+                "import QtQuick\nimport Hasu.Motion 1.0\nMotionDialog { title: 'Stress'; primaryText: 'OK' }");
+            QVERIFY(d);
+            delete d;
+        }
+        qInfo().noquote() << QStringLiteral("BENCH MotionDialog create/destroy x100: %1 ms").arg(timer.nsecsElapsed() / 1e6, 0, 'f', 2);
+
+        timer.restart();
+        for (int i = 0; i < 100; ++i) {
+            auto *c = createQml(engine, window->contentItem(),
+                "import QtQuick\nimport Hasu.Motion 1.0\nFilterChip { text: 'Chip'; removable: true }");
+            QVERIFY(c);
+            delete c;
+        }
+        qInfo().noquote() << QStringLiteral("BENCH FilterChip create/destroy x100: %1 ms").arg(timer.nsecsElapsed() / 1e6, 0, 'f', 2);
+    }
 };
 
 QTEST_MAIN(Interaction)

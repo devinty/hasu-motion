@@ -11,6 +11,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - **Proposed first stable release**: `1.0.0` (or `0.2.0` if Hasu prefers keeping minor alignment with `hasu` and `hasu-kernel` during beta) after physical GPU/display visual verification and cross-repository sign-off.
 - No final stable release tag is published until cross-repository integration validation is complete.
 
+## [Unreleased] — Next-Gen Expressive Design System (`feature/next-gen-motion`)
+
+### Added (23 new public components — 51 total, 100% backward compatible)
+
+- **Theme 2.0 (`Theme.qml`)**: 6 appearance profiles (`legacy`, `aurora`, `studio`, `expressive`, `calm`, `highContrast`), 3 density modes (`compact`, `comfortable`, `spacious`), independent `fontScale` (`0.8..2.0`), semantic surface/foreground/interaction/accent/shape/spacing/typography role tokens, `ambientEffectsEnabled`, `profileMotionScale`, and `motionPolicyParams()`.
+- **Upgraded existing components**: Extended `Surface.tone`, opt-in `Action.variant` (`primary`, `secondary`, `outlined`, `text`, `destructive`, `compact`, `icon`) + `loading` + `iconText` (keeping `contentItem: Label`), and `ExpressiveText` `maxAnimatedTokens` + `tabularNums` + `selectable` + extended typography roles.
+- **Adaptive layouts (5)**: `PanelHeader`, `SectionHeader`, `AdaptiveSplit`, `AdaptiveGrid`, `AdaptiveToolbar`.
+- **Controls, forms, chips (6)**: `ChoiceCard`, `SelectableRow`, `ExpressiveField`, `SearchField`, `ExpressiveTextArea`, `FilterChip`.
+- **Navigation, overlays & feedback (6)**: `NavigationRail`, `TabStrip`, `BreadcrumbBar`, `MotionDialog`, `InlineMessage`, `NotificationStack`.
+- **Generic data visualization (6, zero Qt Charts dependency)**: `MetricDisplay`, `ProgressRing`, `SegmentedRing`, `DistributionBar`, `BarSeries`, `Sparkline` (genuine missing-data gaps).
+- **Gallery (16 pages)**: Upgraded shell to `NavigationRail` + diagnostics strip + CLI flags (`--page`, `--theme`, `--profile`, `--density`, `--reduced-motion`, `--width`, `--height`, `--stress`). Added `Foundations`, `Controls`, `Studio Workspace`, `Insights Overview`, and `Focused Workflow`.
+- **Documentation**: Added `HARDWARE_TESTING.md` (Fish/NixOS/Hyprland/Docker restricted GPU script), `CONSUMER_GUIDE.md`, and `BENCHMARKS.md`.
+- **Tests**: Expanded from 35 → **45 tests** covering all 6 profiles' WCAG contrast, density/fontScale, Action variants/loading, adaptive layouts, `ChoiceCard` 5k-char dynamic heights, `FilterChip` remove isolation, `TabStrip`/`MotionDialog`/`NotificationStack`, all 6 visualization primitives, 10k-row virtualized `ListView`, and 100x dialog/chip lifecycle stress.
+- **Zero `qmllint` warnings** across all 51 components (resolved remaining warnings including `FocusRing.qml`).
+
 ## [Unreleased] — Stabilization (`stabilize/release-readiness`)
 
 ### Compatibility
