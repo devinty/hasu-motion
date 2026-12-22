@@ -107,10 +107,12 @@ Control {
             anchors.fill: parent
             spacing: Theme.spaceMd
 
-            RowLayout {
+            Flow {
                 Layout.fillWidth: true
                 spacing: Theme.spaceSm
                 Label {
+                    height: 36
+                    verticalAlignment: Text.AlignVCenter
                     text: qsTr("Reveal Mode:")
                     color: Theme.ink
                     font.bold: true
@@ -126,9 +128,9 @@ Control {
                         onClicked: page.revealMode = modelData
                     }
                 }
-                Item { Layout.fillWidth: true }
                 Action {
                     text: page.revealVisible ? qsTr("Hide") : qsTr("Show")
+                    implicitHeight: 36
                     onClicked: page.revealVisible = !page.revealVisible
                 }
             }

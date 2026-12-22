@@ -140,7 +140,6 @@ Control {
                 anchors.fill: parent
                 tone: "accent"
                 outlined: true
-                focus: true
                 activeFocusOnTab: true
 
                 FocusRing {
