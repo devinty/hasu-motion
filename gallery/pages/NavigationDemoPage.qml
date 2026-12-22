@@ -42,78 +42,15 @@ Control {
             }
         }
 
-        // Segmented tab bar with spring-sliding indicator pill
-        Surface {
+        // Reusable SegmentedControl with spring-sliding indicator pill
+        SegmentedControl {
+            id: settingsTabs
             Layout.fillWidth: true
-            tone: "subtle"
-            outlined: true
-            padding: 4
-            cornerRadius: Theme.cornerMedium
-
-            Item {
-                id: tabTrack
-                Layout.fillWidth: true
-                implicitHeight: 42
-                width: parent.availableWidth
-                height: 42
-
-                readonly property real segmentWidth: width / Math.max(1, page.tabs.length)
-
-                Rectangle {
-                    id: indicator
-                    y: 0
-                    height: tabTrack.height
-                    width: tabTrack.segmentWidth
-                    x: page.activeTab * tabTrack.segmentWidth
-                    radius: Theme.cornerSmall + 4
-                    color: Theme.surfaceElevated
-                    border.width: 1
-                    border.color: Theme.outline
-
-                    Behavior on x {
-                        enabled: Theme.motionEnabled
-                        Spring { preset: "snappy" }
-                    }
-                }
-
-                Row {
-                    anchors.fill: parent
-                    Repeater {
-                        model: page.tabs
-                        delegate: AbstractButton {
-                            required property string modelData
-                            required property int index
-                            width: tabTrack.segmentWidth
-                            height: tabTrack.height
-                            activeFocusOnTab: true
-                            Accessible.role: Accessible.PageTab
-                            Accessible.name: modelData
-                            onClicked: {
-                                page.activeTab = index
-                                page.showSavedBanner = false
-                            }
-
-                            FocusRing {
-                                target: parent
-                                active: parent.visualFocus
-                                radius: Theme.cornerSmall + 4
-                                strokeWidth: Theme.focusStrokeWidth
-                                outset: 2
-                            }
-
-                            Label {
-                                anchors.centerIn: parent
-                                width: Math.max(0, parent.width - 16)
-                                text: modelData
-                                horizontalAlignment: Text.AlignHCenter
-                                elide: Text.ElideRight
-                                font.pixelSize: Theme.labelSize
-                                font.bold: page.activeTab === index
-                                color: page.activeTab === index ? Theme.ink : Theme.inkMuted
-                            }
-                        }
-                    }
-                }
+            model: page.tabs
+            currentIndex: page.activeTab
+            onActivated: function(idx) {
+                page.activeTab = idx
+                page.showSavedBanner = false
             }
         }
 
@@ -127,7 +64,7 @@ Control {
 
             NavigationHost {
                 id: navHost
-                width: parent.availableWidth
+                width: parent.width
                 implicitHeight: stack.currentItem ? stack.currentItem.implicitHeight : 160
                 transitionKey: page.activeTab
                 slideDistance: 20
@@ -326,7 +263,7 @@ Control {
                 cornerRadius: Theme.cornerMedium
 
                 RowLayout {
-                    width: parent.availableWidth
+                    width: parent.width
                     spacing: Theme.spaceSm
                     StateBadge {
                         text: qsTr("Saved")
