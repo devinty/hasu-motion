@@ -73,7 +73,7 @@ Control {
             Layout.fillWidth: true
             leading: [
                 SearchField {
-                    Layout.preferredWidth: 260
+                    width: Math.min(260, Math.max(140, page.width - Theme.spaceLg * 2 - 16))
                     text: page.searchQuery
                     shortcutHint: "/"
                     placeholderText: qsTr("Filter records...")

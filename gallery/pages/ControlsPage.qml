@@ -53,7 +53,7 @@ Control {
                     Action { text: qsTr("Text"); variant: "text" }
                     Action { text: qsTr("Destructive"); variant: "destructive" }
                     Action { text: qsTr("Compact"); variant: "compact" }
-                    Action { iconText: "＋"; variant: "icon"; font.pixelSize: Theme.titleMediumSize; Accessible.name: qsTr("Add item") }
+                    Action { iconText: "+"; variant: "icon"; font.pixelSize: Theme.titleMediumSize; Accessible.name: qsTr("Add item") }
                     Action {
                         text: page.busyBtn ? qsTr("Saving...") : qsTr("Toggle Loading")
                         loading: page.busyBtn

@@ -121,18 +121,27 @@ int main(int argc, char **argv) {
             bool reduced;
         };
         const QList<Shot> shots = {
+            {"overview_1440x900_dark.png", "overview", 1440, 900, true, "aurora", "comfortable", true},
             {"foundations_1920x1080_aurora_dark.png", "foundations", 1920, 1080, true, "aurora", "comfortable", false},
             {"foundations_1366x768_studio_light.png", "foundations", 1366, 768, false, "studio", "compact", true},
             {"foundations_1024x768_hc_dark.png", "foundations", 1024, 768, true, "highContrast", "spacious", true},
             {"controls_1920x1080_dark.png", "controls", 1920, 1080, true, "aurora", "comfortable", false},
             {"studio_1366x768_dark.png", "studio", 1366, 768, true, "studio", "compact", false},
             {"studio_1024x768_light.png", "studio", 1024, 768, false, "studio", "comfortable", true},
+            {"studio_560x760_narrow.png", "studio", 560, 760, true, "aurora", "compact", true},
             {"insights_1920x1080_dark.png", "insights", 1920, 1080, true, "aurora", "comfortable", false},
             {"insights_1024x768_light.png", "insights", 1024, 768, false, "aurora", "comfortable", true},
             {"workflow_1024x768_dark.png", "workflow", 1024, 768, true, "aurora", "comfortable", false},
+            {"workspace_1440x900_dark.png", "workspace", 1440, 900, true, "aurora", "comfortable", true},
+            {"navigation_1440x900_dark.png", "navigation", 1440, 900, true, "aurora", "comfortable", true},
+            {"springs_1440x900_dark.png", "springs", 1440, 900, true, "aurora", "comfortable", true},
+            {"feedback_1440x900_dark.png", "feedback", 1440, 900, true, "aurora", "comfortable", true},
+            {"morph_1440x900_dark.png", "morph", 1440, 900, true, "aurora", "comfortable", true},
             {"choreography_1920x1080_dark.png", "choreography", 1920, 1080, true, "aurora", "comfortable", false},
+            {"typography_1440x900_dark.png", "typography", 1440, 900, true, "aurora", "comfortable", true},
             {"shaders_1920x1080_dark.png", "shaders", 1920, 1080, true, "aurora", "comfortable", false},
-            {"studio_560x760_narrow.png", "studio", 560, 760, true, "aurora", "compact", true},
+            {"gestures_1440x900_dark.png", "gestures", 1440, 900, true, "aurora", "comfortable", true},
+            {"layouts_1440x900_dark.png", "layouts", 1440, 900, true, "aurora", "comfortable", true},
         };
 
         auto step = std::make_shared<int>(0);
@@ -162,7 +171,7 @@ int main(int argc, char **argv) {
             });
         };
         QTimer::singleShot(200, window, [runShot]() { (*runShot)(); });
-        QTimer::singleShot(35000, &app, [&] { app.exit(3); });
+        QTimer::singleShot(60000, &app, [&] { app.exit(3); });
     }
     return app.exec();
 }

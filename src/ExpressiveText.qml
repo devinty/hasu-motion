@@ -103,14 +103,28 @@ Item {
         : text
 
     readonly property int _safeMaxTokens: isFinite(maxAnimatedTokens) ? Math.max(0, Math.floor(maxAnimatedTokens)) : 64
+    readonly property var _candidateTokens: {
+        if (numeric || selectable || (mode !== "words" && mode !== "chars") || _safeMaxTokens <= 0)
+            return []
+        if (_hasBidiOrRtl(text))
+            return []
+        if (mode === "chars") {
+            if (_hasComplexShaping(text) || text.length > _safeMaxTokens * 8)
+                return []
+            return _splitCodePoints(text)
+        }
+        if (text.length === 0 || text.length > _safeMaxTokens * 32)
+            return []
+        return text.split(/(\s+)/).filter(function(t) { return t.length > 0 })
+    }
     readonly property bool _exceedsTokenLimit: {
         if (numeric || (mode !== "words" && mode !== "chars"))
             return false
         if (_safeMaxTokens <= 0)
             return true
         if (mode === "chars")
-            return text.length > _safeMaxTokens * 2 // fast pre-check before splitting
-        return text.length > _safeMaxTokens * 12
+            return text.length > _safeMaxTokens * 8 || _candidateTokens.length > _safeMaxTokens
+        return text.length > _safeMaxTokens * 32 || _candidateTokens.length > _safeMaxTokens
     }
     readonly property bool _requiresNativeWholeText: {
         if (numeric || (mode !== "words" && mode !== "chars"))
@@ -232,13 +246,7 @@ Item {
         return out
     }
 
-    readonly property var _tokens: {
-        if (!_useTokenFlow)
-            return []
-        if (mode === "chars")
-            return _splitCodePoints(text)
-        return text.length > 0 ? text.split(/(\s+)/).filter(function(t) { return t.length > 0 }) : []
-    }
+    readonly property var _tokens: _useTokenFlow ? _candidateTokens : []
 
     function _tokenDelayMs(idx, total) {
         if (!Theme.motionEnabled)

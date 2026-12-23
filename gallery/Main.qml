@@ -16,6 +16,7 @@ ApplicationWindow {
 
     property int currentPage: 0
     property bool railCollapsed: false
+    readonly property bool effectiveRailCollapsed: railCollapsed || width < 820
 
     readonly property var pages: [
         { id: "overview", group: qsTr("Foundations"), icon: "◆", title: qsTr("Overview"), subtitle: qsTr("Tokens, surfaces & mark"), source: "qrc:/pages/OverviewPage.qml" },
@@ -82,7 +83,7 @@ ApplicationWindow {
             Layout.fillHeight: true
             model: win.pages
             currentIndex: win.currentPage
-            collapsed: win.railCollapsed
+            collapsed: win.effectiveRailCollapsed
             expandedWidth: 268
             collapsedWidth: 72
             onActivated: function(idx) { win.currentPage = idx }
@@ -110,7 +111,7 @@ ApplicationWindow {
                     }
 
                     ColumnLayout {
-                        visible: !win.railCollapsed
+                        visible: !win.effectiveRailCollapsed
                         Layout.fillWidth: true
                         spacing: 1
                         Label {
@@ -127,7 +128,7 @@ ApplicationWindow {
                     }
 
                     AbstractButton {
-                        visible: !win.railCollapsed
+                        visible: !win.effectiveRailCollapsed
                         implicitWidth: 28
                         implicitHeight: 28
                         Accessible.name: qsTr("Collapse sidebar")
@@ -153,7 +154,7 @@ ApplicationWindow {
                     spacing: Theme.spaceXs
 
                     Action {
-                        visible: win.railCollapsed
+                        visible: win.effectiveRailCollapsed
                         Layout.alignment: Qt.AlignHCenter
                         variant: "icon"
                         iconText: "›"
@@ -162,7 +163,7 @@ ApplicationWindow {
                     }
 
                     Surface {
-                        visible: !win.railCollapsed
+                        visible: !win.effectiveRailCollapsed
                         Layout.fillWidth: true
                         tone: "default"
                         outlined: true
@@ -311,6 +312,7 @@ ApplicationWindow {
                             font.family: Theme.monoFontFamily
                             elide: Text.ElideRight
                             Layout.fillWidth: true
+                            Layout.minimumWidth: 0
                         }
 
                         Label {
@@ -322,6 +324,8 @@ ApplicationWindow {
                             color: Theme.inkSupporting
                             font.pixelSize: Theme.captionSize - 1
                             font.family: Theme.monoFontFamily
+                            elide: Text.ElideRight
+                            Layout.maximumWidth: Math.max(120, win.width * 0.55)
                         }
                     }
                 }

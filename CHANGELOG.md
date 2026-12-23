@@ -29,6 +29,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - **Eliminated all `Qt Quick Layouts: Detected recursive rearrange` warnings**: Refactored `AdaptiveGrid` to wrap `GridLayout` inside an `Item` (computes `columns` strictly from parent-assigned width). Fixed `TabStrip` keyboard navigation skipping disabled tabs and `WorkflowPage` slicing `BreadcrumbBar` to the active step.
 - **Expanded verification (45 → 54 tests)**: Added independent C++ reference analytical spring solver (24–240 Hz + irregular `dt` + empirical preset settle/overshoot/peak velocity), 1,000-item bounded stagger check, rapid `A→B→C→D→A` + 5x `reducedMotion` cycles, 9-resolution responsive matrix (`320x568` → `2560x1440`), 5-level font-scale matrix (`1.0` → `2.0`), idle animation gating audit, `QPointer` destruction checks, and tests for all 7 new components. Added [VERIFICATION.md](VERIFICATION.md) and documented all 58 components in [API.md](API.md).
 - **Zero `qmllint` warnings** across all 58 components (resolved remaining warnings including `FocusRing.qml` and `DragHandle.qml`).
+- **Final verification & visual-audit correction pass (54 → 57 tests)**:
+  - Fixed `ExpressiveText._exceedsTokenLimit` to enforce exact grapheme/word token counts via cached `_candidateTokens` (preserving O(1) pre-check for huge strings) instead of a coarse length heuristic.
+  - Fixed `NavigationHost` `transitionSpring` resting state (`target: 1.0; value: 1.0`) so `SpringDynamics.onCompleted` cannot clobber mounted views back to `opacity: 0.25` when `motionEnabled` is `true` (resolved dimmed initial panes on `StudioWorkspacePage` and `WorkflowPage`).
+  - Fixed `PanelHeader` narrow-width `StateBadge` overlap (`Text.WrapAtWordBoundaryOrAnywhere` + stacked badge row) and action-row wrapping at `1024x768` (explicit unwrapped `_unwrappedWidth` allocation).
+  - Replaced fullwidth `＋` glyph on `ControlsPage` with universal ASCII `+`, made `StudioWorkspacePage` `SearchField` responsive, auto-collapsed the gallery `NavigationRail` below `820 px`, added footer elision, and expanded `--capture-dir` to all **16 gallery pages** (21 screenshots, 0 warnings).
+  - Strengthened `responsiveMatrixBreakpoints()` and `fontScaleMatrixZeroClipping()`, and added `themeProfileDensityModeFontMatrix()` (108 combos), `longMultilineBidiCjkEmojiStress()`, and `runtimeTelemetryAnd10kScroll()` (57/57 Debug, Release, ASan+UBSan; 9/9 targeted LSan).
 
 ## [Unreleased] — Stabilization (`stabilize/release-readiness`)
 

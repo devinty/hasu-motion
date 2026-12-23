@@ -1,7 +1,9 @@
 #include <QElapsedTimer>
+#include <QFile>
 #include <QGuiApplication>
 #include <QPointer>
 #include <QQmlApplicationEngine>
+#include <ctime>
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QQuickItem>
@@ -2751,6 +2753,9 @@ private slots:
 
         auto *nav = window->property("nav").value<QQuickItem *>();
         auto *rev = window->property("rev").value<QQuickItem *>();
+        // Regression: freshly mounted NavigationHost with motionEnabled must rest at full opacity (progress == 1.0)
+        QCOMPARE(nav->property("progress").toReal(), 1.0);
+        QCOMPARE(nav->property("transitioning").toBool(), false);
         for (const char *k : {"B", "C", "D", "A", "C", "A"}) {
             nav->setProperty("transitionKey", QString::fromLatin1(k));
             QTest::qWait(15);
@@ -2780,19 +2785,33 @@ private slots:
             "Window {\n"
             "  id: win; width: 1024; height: 768; visible: true\n"
             "  property alias hdr: ph\n"
-            "  property alias split: sp\n"
-            "  property alias grid: ag\n"
+            "  property alias hdrBtn: hdrAct\n"
             "  property alias bar: tb\n"
+            "  property alias barBtn: tbAct\n"
+            "  property alias split: sp\n"
+            "  property alias paneA: pA\n"
+            "  property alias paneB: pB\n"
+            "  property alias grid: ag\n"
             "  ColumnLayout {\n"
             "    anchors.fill: parent; anchors.margins: 12; spacing: 12\n"
-            "    PanelHeader { id: ph; Layout.fillWidth: true; title: 'Responsive Matrix'; subtitle: 'Subtitle'; Action { text: 'OK' } }\n"
-            "    AdaptiveToolbar { id: tb; Layout.fillWidth: true; title: 'Tools'; primaryActions: [Action { text: 'Run' }] }\n"
-            "    AdaptiveSplit {\n"
-            "      id: sp; Layout.fillWidth: true; Layout.preferredHeight: 200\n"
-            "      firstContent: ChoiceCard { width: parent.width; leadingLabel: 'A'; title: 'Pane 1' }\n"
-            "      secondContent: ChoiceCard { width: parent.width; leadingLabel: 'B'; title: 'Pane 2' }\n"
+            "    PanelHeader {\n"
+            "      id: ph; Layout.fillWidth: true; title: 'Responsive Matrix'; subtitle: 'Subtitle'\n"
+            "      Action { id: hdrAct; text: 'OK' }\n"
             "    }\n"
-            "    AdaptiveGrid { id: ag; Layout.fillWidth: true; minItemWidth: 200; maxColumns: 4 }\n"
+            "    AdaptiveToolbar {\n"
+            "      id: tb; Layout.fillWidth: true; title: 'Tools'\n"
+            "      primaryActions: [Action { id: tbAct; text: 'Run' }]\n"
+            "    }\n"
+            "    AdaptiveSplit {\n"
+            "      id: sp; Layout.fillWidth: true; Layout.preferredHeight: 220; stackBreakpoint: 720\n"
+            "      firstContent: ChoiceCard { id: pA; width: parent.width; leadingLabel: 'A'; title: 'Pane 1' }\n"
+            "      secondContent: ChoiceCard { id: pB; width: parent.width; leadingLabel: 'B'; title: 'Pane 2' }\n"
+            "    }\n"
+            "    AdaptiveGrid {\n"
+            "      id: ag; Layout.fillWidth: true; minItemWidth: 200; maxColumns: 4\n"
+            "      Rectangle { Layout.fillWidth: true; Layout.preferredWidth: 0; Layout.minimumWidth: 0; Layout.preferredHeight: 40; color: Theme.surface }\n"
+            "      Rectangle { Layout.fillWidth: true; Layout.preferredWidth: 0; Layout.minimumWidth: 0; Layout.preferredHeight: 40; color: Theme.surface }\n"
+            "    }\n"
             "  }\n"
             "}\n"
         ), QUrl(QStringLiteral("qrc:/resp_matrix.qml")));
@@ -2805,21 +2824,69 @@ private slots:
             {320, 568}, {560, 760}, {768, 1024}, {1024, 768},
             {1280, 720}, {1366, 768}, {1440, 900}, {1920, 1080}, {2560, 1440}
         };
-        auto *sp = window->property("split").value<QQuickItem *>();
-        auto *ag = window->property("grid").value<QQuickItem *>();
         auto *ph = window->property("hdr").value<QQuickItem *>();
+        auto *hdrBtn = window->property("hdrBtn").value<QQuickItem *>();
         auto *tb = window->property("bar").value<QQuickItem *>();
+        auto *tbBtn = window->property("barBtn").value<QQuickItem *>();
+        auto *sp = window->property("split").value<QQuickItem *>();
+        auto *pA = window->property("paneA").value<QQuickItem *>();
+        auto *pB = window->property("paneB").value<QQuickItem *>();
+        auto *ag = window->property("grid").value<QQuickItem *>();
+        QVERIFY(ph && hdrBtn && tb && tbBtn && sp && pA && pB && ag);
+
         for (const QSize &sz : sizes) {
             window->resize(sz);
             QCoreApplication::processEvents();
             QCoreApplication::processEvents();
-            for (auto *it : {sp, ag, ph, tb}) {
-                QVERIFY(std::isfinite(it->width()) && std::isfinite(it->height()));
-                QVERIFY(it->width() >= 0.0 && it->height() >= 0.0);
+            QCoreApplication::processEvents();
+
+            const QString tag = QStringLiteral("%1x%2").arg(sz.width()).arg(sz.height());
+            for (auto *it : {ph, tb, sp, ag}) {
+                QVERIFY2(std::isfinite(it->width()) && std::isfinite(it->height()), qPrintable(tag));
+                QVERIFY2(it->width() >= 0.0 && it->height() >= 0.0, qPrintable(tag));
+                const QPointF tl = it->mapToScene(QPointF(0, 0));
+                QVERIFY2(tl.x() >= -1.0 && tl.x() + it->width() <= sz.width() + 1.0,
+                         qPrintable(QString("%1 item overflows X: %2+%3 > %4").arg(tag).arg(tl.x()).arg(it->width()).arg(sz.width())));
             }
-            QVERIFY(sp->property("firstPaneWidth").toReal() >= 0.0);
-            QVERIFY(sp->property("secondPaneWidth").toReal() >= 0.0);
+
+            // Sibling non-overlap vertically inside the ColumnLayout
+            const qreal phBot = ph->mapToScene(QPointF(0, ph->height())).y();
+            const qreal tbTop = tb->mapToScene(QPointF(0, 0)).y();
+            const qreal tbBot = tb->mapToScene(QPointF(0, tb->height())).y();
+            const qreal spTop = sp->mapToScene(QPointF(0, 0)).y();
+            const qreal spBot = sp->mapToScene(QPointF(0, sp->height())).y();
+            const qreal agTop = ag->mapToScene(QPointF(0, 0)).y();
+            QVERIFY2(phBot <= tbTop + 1.0, qPrintable(QString("%1 hdr overlaps tb").arg(tag)));
+            QVERIFY2(tbBot <= spTop + 1.0, qPrintable(QString("%1 tb overlaps split").arg(tag)));
+            QVERIFY2(spBot <= agTop + 1.0, qPrintable(QString("%1 split overlaps grid").arg(tag)));
+
+            // Reachable, visible, contained action controls with accessible names
+            for (auto *btn : {hdrBtn, tbBtn}) {
+                QVERIFY2(btn->isVisible() && btn->width() >= 24.0 && btn->height() >= 24.0, qPrintable(tag));
+                const QPointF btl = btn->mapToScene(QPointF(0, 0));
+                QVERIFY2(btl.x() >= -1.0 && btl.x() + btn->width() <= sz.width() + 1.0, qPrintable(tag));
+                QVERIFY2(btl.y() >= -1.0 && btl.y() + btn->height() <= sz.height() + 1.0, qPrintable(tag));
+                QVERIFY2(!btn->property("text").toString().isEmpty(), qPrintable(tag));
+            }
+
+            // AdaptiveSplit stacking, usable pane dimensions, and pane non-overlap
+            const bool expectStacked = sp->width() < 720.0;
+            QCOMPARE(sp->property("stacked").toBool(), expectStacked);
+            const qreal wA = sp->property("firstPaneWidth").toReal();
+            const qreal wB = sp->property("secondPaneWidth").toReal();
+            QVERIFY2(wA >= 120.0 && wB >= 120.0, qPrintable(QString("%1 pane too narrow: %2 / %3").arg(tag).arg(wA).arg(wB)));
+            const QRectF rA(pA->mapToScene(QPointF(0, 0)), QSizeF(pA->width(), pA->height()));
+            const QRectF rB(pB->mapToScene(QPointF(0, 0)), QSizeF(pB->width(), pB->height()));
+            QVERIFY2(!rA.intersects(rB.adjusted(1, 1, -1, -1)),
+                     qPrintable(QString("%1 panes overlap!").arg(tag)));
+            if (expectStacked)
+                QVERIFY2(rB.top() >= rA.bottom() - 1.0, qPrintable(tag));
+            else
+                QVERIFY2(rB.left() >= rA.right() - 1.0, qPrintable(tag));
+
             QVERIFY(ag->property("computedColumns").toInt() >= 1);
+            QCOMPARE(pA->property("title").toString(), QStringLiteral("Pane 1"));
+            QCOMPARE(pB->property("title").toString(), QStringLiteral("Pane 2"));
         }
         delete window;
     }
@@ -2830,15 +2897,24 @@ private slots:
         comp.setData(QByteArrayLiteral(
             "import QtQuick\nimport Hasu.Motion 1.0\n"
             "Window {\n"
-            "  width: 640; height: 480; visible: true\n"
+            "  width: 720; height: 720; visible: true\n"
             "  property alias act: a\n"
             "  property alias chip: fc\n"
             "  property alias choice: cc\n"
             "  property alias badge: sb\n"
-            "  Action { id: a; text: 'Scaled Action' }\n"
-            "  FilterChip { id: fc; y: 80; text: 'Scaled Chip' }\n"
-            "  ChoiceCard { id: cc; y: 140; width: 420; leadingLabel: 'A'; title: 'Scaled Choice Label' }\n"
-            "  StateBadge { id: sb; y: 260; text: 'Scaled Badge'; dot: true }\n"
+            "  property alias pill: tp\n"
+            "  property alias tabs: ts\n"
+            "  property alias field: ef\n"
+            "  Column {\n"
+            "    x: 16; y: 16; width: 660; spacing: 14\n"
+            "    Action { id: a; text: 'Scaled Action' }\n"
+            "    FilterChip { id: fc; text: 'Scaled Chip' }\n"
+            "    ChoiceCard { id: cc; width: 480; leadingLabel: 'A'; title: 'Scaled Choice Label That Wraps Cleanly Across Lines' }\n"
+            "    StateBadge { id: sb; text: 'Scaled Badge'; dot: true }\n"
+            "    TogglePill { id: tp; text: 'Scaled Preference' }\n"
+            "    TabStrip { id: ts; width: 460; model: ['Tab One', 'Tab Two', 'Tab Three'] }\n"
+            "    ExpressiveField { id: ef; width: 420; label: 'Scaled Field'; text: 'Sample value' }\n"
+            "  }\n"
             "}\n"
         ), QUrl(QStringLiteral("qrc:/font_scale.qml")));
         QVERIFY2(comp.status() == QQmlComponent::Ready, qPrintable(comp.errorString()));
@@ -2848,21 +2924,266 @@ private slots:
         auto *theme = getTheme(engine);
 
         qreal prevChipH = 0.0;
+        qreal prevChoiceH = 0.0;
         for (qreal fs : {1.0, 1.1, 1.25, 1.5, 2.0}) {
             theme->setProperty("fontScale", fs);
             QCoreApplication::processEvents();
+            QCoreApplication::processEvents();
+            const QString tag = QStringLiteral("fontScale=%1").arg(fs);
+
             auto *a = window->property("act").value<QQuickItem *>();
             auto *fc = window->property("chip").value<QQuickItem *>();
             auto *cc = window->property("choice").value<QQuickItem *>();
             auto *sb = window->property("badge").value<QQuickItem *>();
-            for (auto *it : {a, fc, cc, sb}) {
-                QVERIFY(std::isfinite(it->implicitWidth()) && it->implicitWidth() > 0.0);
-                QVERIFY(std::isfinite(it->implicitHeight()) && it->implicitHeight() > 0.0);
+            auto *tp = window->property("pill").value<QQuickItem *>();
+            auto *ts = window->property("tabs").value<QQuickItem *>();
+            auto *ef = window->property("field").value<QQuickItem *>();
+
+            for (auto *it : {a, fc, cc, sb, tp, ts, ef}) {
+                QVERIFY2(std::isfinite(it->implicitWidth()) && it->implicitWidth() > 0.0, qPrintable(tag));
+                QVERIFY2(std::isfinite(it->implicitHeight()) && it->implicitHeight() > 0.0, qPrintable(tag));
+                QVERIFY2(it->width() >= it->implicitWidth() - 1.0 || it == cc || it == ts || it == ef, qPrintable(tag));
             }
-            QVERIFY(fc->implicitHeight() >= prevChipH);
+
+            // Verify actual rendered contentItem bounds fit inside control bounds (no vertical/horizontal clipping)
+            auto *aLbl = a->property("contentItem").value<QQuickItem *>();
+            QVERIFY2(aLbl && a->height() >= aLbl->implicitHeight() + a->property("topPadding").toReal() + a->property("bottomPadding").toReal() - 1.0,
+                     qPrintable(QString("%1 Action clipped: h=%2").arg(tag).arg(a->height())));
+            QVERIFY2(!aLbl->property("truncated").toBool(), qPrintable(QString("%1 Action truncated").arg(tag)));
+
+            auto *tpLbl = tp->property("contentItem").value<QQuickItem *>();
+            QVERIFY2(tpLbl && tp->height() >= tpLbl->implicitHeight() - 1.0, qPrintable(tag));
+            QVERIFY2(!tpLbl->property("truncated").toBool(), qPrintable(QString("%1 TogglePill truncated").arg(tag)));
+
+            auto *fcContent = fc->property("contentItem").value<QQuickItem *>();
+            QVERIFY2(fcContent && fc->height() >= fcContent->implicitHeight() - 1.0, qPrintable(tag));
+            QVERIFY2(fc->width() >= fcContent->implicitWidth() + fc->property("leftPadding").toReal() + fc->property("rightPadding").toReal() - 1.0,
+                     qPrintable(QString("%1 FilterChip content overflows: w=%2").arg(tag).arg(fc->width())));
+
+            auto *ccContent = cc->property("contentItem").value<QQuickItem *>();
+            QVERIFY2(ccContent && cc->height() >= ccContent->implicitHeight() + cc->property("topPadding").toReal() + cc->property("bottomPadding").toReal() - 1.0,
+                     qPrintable(QString("%1 ChoiceCard clipped: h=%2 vs need=%3").arg(tag).arg(cc->height()).arg(ccContent->implicitHeight())));
+
+            // Constrained ChoiceCard and FilterChip must grow monotonically with fontScale
+            QVERIFY2(fc->implicitHeight() >= prevChipH, qPrintable(tag));
+            QVERIFY2(cc->implicitHeight() >= prevChoiceH, qPrintable(tag));
             prevChipH = fc->implicitHeight();
+            prevChoiceH = cc->implicitHeight();
         }
         theme->setProperty("fontScale", 1.0);
+        delete window;
+    }
+
+    void themeProfileDensityModeFontMatrix() {
+        auto relLum = [](const QColor &c) -> double {
+            auto ch = [](double v) { return v <= 0.03928 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4); };
+            return 0.2126 * ch(c.redF()) + 0.7152 * ch(c.greenF()) + 0.0722 * ch(c.blueF());
+        };
+        auto ratio = [&](const QColor &a, const QColor &b) -> double {
+            const double l1 = relLum(a), l2 = relLum(b);
+            return (std::max(l1, l2) + 0.05) / (std::min(l1, l2) + 0.05);
+        };
+
+        QQmlApplicationEngine engine;
+        QQmlComponent comp(&engine);
+        comp.setData(QByteArrayLiteral(
+            "import QtQuick\nimport Hasu.Motion 1.0\n"
+            "Window {\n"
+            "  width: 640; height: 420; visible: true\n"
+            "  property alias card: cc\n"
+            "  property alias act: a\n"
+            "  property alias field: ef\n"
+            "  Column {\n"
+            "    width: 480; spacing: Theme.itemSpacing\n"
+            "    ChoiceCard { id: cc; width: 480; leadingLabel: 'A'; title: 'Matrix option' }\n"
+            "    Action { id: a; text: 'Matrix action' }\n"
+            "    ExpressiveField { id: ef; width: 320; label: 'Matrix field'; text: 'val' }\n"
+            "  }\n"
+            "}\n"
+        ), QUrl(QStringLiteral("qrc:/combo_matrix.qml")));
+        QVERIFY2(comp.status() == QQmlComponent::Ready, qPrintable(comp.errorString()));
+        auto *window = qobject_cast<QQuickWindow *>(comp.create());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        auto *theme = getTheme(engine);
+
+        const QStringList profiles = {QStringLiteral("legacy"), QStringLiteral("aurora"), QStringLiteral("studio"),
+                                      QStringLiteral("expressive"), QStringLiteral("calm"), QStringLiteral("highContrast")};
+        const QStringList densities = {QStringLiteral("compact"), QStringLiteral("comfortable"), QStringLiteral("spacious")};
+        int combos = 0;
+        for (const auto &prof : profiles) {
+            theme->setProperty("profile", prof);
+            for (const auto &dens : densities) {
+                theme->setProperty("density", dens);
+                for (bool dark : {true, false}) {
+                    theme->setProperty("dark", dark);
+                    for (qreal fs : {1.0, 1.25, 1.5}) {
+                        theme->setProperty("fontScale", fs);
+                        QCoreApplication::processEvents();
+                        const double minPrimary = (prof == QStringLiteral("highContrast")) ? 7.0 : 4.5;
+                        const QColor ink = theme->property("ink").value<QColor>();
+                        const QColor surface = theme->property("surface").value<QColor>();
+                        const QColor muted = theme->property("inkMuted").value<QColor>();
+                        QVERIFY(ratio(ink, surface) >= minPrimary);
+                        QVERIFY(ratio(muted, surface) >= 4.5);
+                        QVERIFY(theme->property("controlHeight").toInt() >= 28);
+                        QVERIFY(theme->property("cardPadding").toInt() >= 8);
+                        for (const char *n : {"card", "act", "field"}) {
+                            auto *it = window->property(n).value<QQuickItem *>();
+                            QVERIFY(it && std::isfinite(it->height()) && it->height() > 0.0);
+                        }
+                        ++combos;
+                    }
+                }
+            }
+        }
+        QCOMPARE(combos, 108); // 6 profiles * 3 densities * 2 modes * 3 font scales
+        theme->setProperty("profile", QStringLiteral("aurora"));
+        theme->setProperty("density", QStringLiteral("comfortable"));
+        theme->setProperty("fontScale", 1.0);
+        resetTheme(theme);
+        delete window;
+    }
+
+    void longMultilineBidiCjkEmojiStress() {
+        QQmlApplicationEngine engine;
+        QQmlComponent comp(&engine);
+        comp.setData(QByteArrayLiteral(
+            "import QtQuick\nimport Hasu.Motion 1.0\n"
+            "Window {\n"
+            "  width: 640; height: 800; visible: true\n"
+            "  property alias etAr: eAr\n"
+            "  property alias etCjk: eCjk\n"
+            "  property alias etMix: eMix\n"
+            "  property alias etEmoji: eEmoji\n"
+            "  property alias ccUnbroken: cUnb\n"
+            "  property alias ccMulti: cMul\n"
+            "  property alias area: ta\n"
+            "  Column {\n"
+            "    width: 460; spacing: 8\n"
+            "    ExpressiveText { id: eAr; width: 440; mode: 'chars'; text: 'العربية مرحبا بالعالم هذا نص طويل' }\n"
+            "    ExpressiveText { id: eCjk; width: 440; mode: 'chars'; maxAnimatedTokens: 20; text: '日本語のテスト文字列 • 中文测试 • 한국어 테스트' }\n"
+            "    ExpressiveText { id: eMix; width: 440; mode: 'words'; text: 'User مرحبا id=12345 العربية test' }\n"
+            "    ExpressiveText { id: eEmoji; width: 440; mode: 'chars'; text: '👨‍👩‍👧‍👦 👍🏽 🇯🇵 ❤️' }\n"
+            "    ChoiceCard { id: cUnb; width: 440; mono: true; title: 'A'.repeat(5000) }\n"
+            "    ChoiceCard { id: cMul; width: 440; title: 'L1\\nL2\\nL3\\nالعربية\\n日本語\\n👨‍👩‍👧‍👦\\n' + 'segment '.repeat(40) }\n"
+            "    ExpressiveTextArea { id: ta; width: 440; height: 120; text: 'العربية\\n日本語\\n' + 'line '.repeat(50) }\n"
+            "  }\n"
+            "}\n"
+        ), QUrl(QStringLiteral("qrc:/unicode_stress.qml")));
+        QVERIFY2(comp.status() == QQmlComponent::Ready, qPrintable(comp.errorString()));
+        auto *window = qobject_cast<QQuickWindow *>(comp.create());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        auto *theme = getTheme(engine);
+        resetTheme(theme);
+        QCoreApplication::processEvents();
+
+        // RTL and mixed-direction must stay on native whole-text shaping
+        QCOMPARE(window->property("etAr").value<QQuickItem *>()->property("_useTokenFlow").toBool(), false);
+        QCOMPARE(window->property("etMix").value<QQuickItem *>()->property("_useTokenFlow").toBool(), false);
+        // CJK > maxAnimatedTokens safely falls back to whole-text
+        QCOMPARE(window->property("etCjk").value<QQuickItem *>()->property("_useTokenFlow").toBool(), false);
+        // Emoji ZWJ, skin-tone, flag, heart-VS16 stay intact as 7 tokens (4 emoji + 3 spaces)
+        QCOMPARE(window->property("etEmoji").value<QQuickItem *>()->property("_tokens").toList().size(), 7);
+
+        for (const char *n : {"etAr", "etCjk", "etMix", "etEmoji", "ccUnbroken", "ccMulti", "area"}) {
+            auto *it = window->property(n).value<QQuickItem *>();
+            QVERIFY(it && std::isfinite(it->height()) && it->height() > 0.0);
+        }
+        delete window;
+    }
+
+    void runtimeTelemetryAnd10kScroll() {
+        auto readRssKb = []() -> qint64 {
+            QFile f(QStringLiteral("/proc/self/statm"));
+            if (!f.open(QIODevice::ReadOnly))
+                return -1;
+            const QList<QByteArray> parts = f.readAll().simplified().split(' ');
+            if (parts.size() < 2)
+                return -1;
+            return parts.at(1).toLongLong() * 4; // 4 KiB pages
+        };
+        auto readCpuMs = []() -> double {
+            struct timespec ts {};
+            if (clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &ts) != 0)
+                return -1.0;
+            return ts.tv_sec * 1000.0 + ts.tv_nsec / 1e6;
+        };
+
+        QQmlApplicationEngine engine;
+        QQmlComponent comp(&engine);
+        comp.setData(QByteArrayLiteral(
+            "import QtQuick\nimport Hasu.Motion 1.0\n"
+            "Window {\n"
+            "  id: win; width: 640; height: 480; visible: true\n"
+            "  property alias nav: nh\n"
+            "  property alias list: lv\n"
+            "  property alias spr: sd\n"
+            "  SpringDynamics { id: sd; preset: 'expressive'; target: 0 }\n"
+            "  NavigationHost { id: nh; width: 640; height: 80; transitionKey: 0 }\n"
+            "  ListView {\n"
+            "    id: lv; y: 80; width: 640; height: 400; model: 10000\n"
+            "    delegate: SelectableRow { required property int index; width: lv.width; title: 'Item ' + index }\n"
+            "  }\n"
+            "}\n"
+        ), QUrl(QStringLiteral("qrc:/telemetry.qml")));
+        QVERIFY2(comp.status() == QQmlComponent::Ready, qPrintable(comp.errorString()));
+        auto *window = qobject_cast<QQuickWindow *>(comp.create());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        auto *theme = getTheme(engine);
+        resetTheme(theme);
+
+        // 1. Idle CPU measurement over 500 ms with nothing animating
+        const double idleCpu0 = readCpuMs();
+        QTest::qWait(500);
+        const double idleCpuMs = readCpuMs() - idleCpu0;
+
+        // 2. Repeated navigation (30 transitions) & RSS delta
+        const qint64 rss0 = readRssKb();
+        auto *nav = window->property("nav").value<QQuickItem *>();
+        QElapsedTimer timer;
+        timer.start();
+        for (int i = 1; i <= 30; ++i) {
+            nav->setProperty("transitionKey", i);
+            QCoreApplication::processEvents();
+        }
+        const qint64 navMs = timer.elapsed();
+        QTRY_VERIFY(std::abs(nav->property("progress").toReal() - 1.0) < 0.05);
+
+        // 3. Mid-flight animation cancellation via reducedMotion
+        auto *spr = window->property("spr").value<QObject *>();
+        spr->setProperty("target", 500.0);
+        QTRY_VERIFY(spr->property("running").toBool());
+        timer.restart();
+        theme->setProperty("reducedMotion", true);
+        QCOMPARE(spr->property("running").toBool(), false);
+        QCOMPARE(spr->property("value").toReal(), qreal(500.0));
+        const qint64 cancelUs = timer.nsecsElapsed() / 1000;
+        resetTheme(theme);
+
+        // 4. 10,000-item ListView scroll across start -> middle -> end -> start
+        auto *lv = window->property("list").value<QQuickItem *>();
+        timer.restart();
+        for (int idx : {0, 2500, 5000, 7500, 9999, 0}) {
+            QMetaObject::invokeMethod(lv, "positionViewAtIndex", Q_ARG(int, idx), Q_ARG(int, 0));
+            QCoreApplication::processEvents();
+        }
+        const qint64 scrollMs = timer.elapsed();
+        const qint64 rss1 = readRssKb();
+        auto *contentItem = lv->property("contentItem").value<QQuickItem *>();
+        QVERIFY(contentItem && contentItem->childItems().size() < 40);
+
+        qInfo().noquote() << QStringLiteral("TELEMETRY idleCpu=%1 ms/500ms | nav30=%2 ms | cancel=%3 us | scroll10k=%4 ms | delegates=%5 | rss0=%6 KB | rss1=%7 KB | delta=%8 KB")
+                                 .arg(idleCpuMs, 0, 'f', 2)
+                                 .arg(navMs)
+                                 .arg(cancelUs)
+                                 .arg(scrollMs)
+                                 .arg(contentItem->childItems().size())
+                                 .arg(rss0)
+                                 .arg(rss1)
+                                 .arg(rss1 - rss0);
         delete window;
     }
 

@@ -57,17 +57,26 @@ Item {
                     text: root.title
                     role: root.titleRole
                     mode: root.titleMode
+                    wrapMode: Text.WrapAtWordBoundaryOrAnywhere
                     color: Theme.ink
                 }
 
                 StateBadge {
-                    visible: root.statusText.length > 0
+                    visible: root.statusText.length > 0 && !root.stacked
                     text: root.statusText
                     tone: root.statusTone
                     dot: true
                     compact: true
                     Layout.alignment: Qt.AlignVCenter
                 }
+            }
+
+            StateBadge {
+                visible: root.statusText.length > 0 && root.stacked
+                text: root.statusText
+                tone: root.statusTone
+                dot: true
+                compact: true
             }
 
             Label {
@@ -83,7 +92,21 @@ Item {
         Flow {
             id: actionsContainer
             visible: root._hasActions > 0
+            readonly property real _unwrappedWidth: {
+                var sum = 0
+                var count = 0
+                for (var i = 0; i < visibleChildren.length; ++i) {
+                    var c = visibleChildren[i]
+                    if (c && c.implicitWidth > 0) {
+                        sum += c.implicitWidth
+                        ++count
+                    }
+                }
+                return sum + Math.max(0, count - 1) * spacing
+            }
             Layout.alignment: root.stacked ? Qt.AlignLeft : (Qt.AlignRight | Qt.AlignVCenter)
+            Layout.preferredWidth: root.stacked ? Math.max(0, root.width) : Math.min(Math.max(0, root.width * 0.55), _unwrappedWidth)
+            Layout.minimumWidth: root.stacked ? 0 : Math.min(Math.max(0, root.width * 0.45), _unwrappedWidth)
             Layout.maximumWidth: root.stacked ? Math.max(0, root.width) : Math.max(0, root.width * 0.55)
             spacing: Theme.toolbarSpacing
         }
