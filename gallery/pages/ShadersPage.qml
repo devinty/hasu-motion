@@ -13,6 +13,7 @@ Control {
         spacing: Theme.spaceLg
 
     ExpressiveText {
+        Layout.fillWidth: true
         text: qsTr("Shaders & Software Fallbacks")
         role: "headline"
         mode: "words"
@@ -47,25 +48,38 @@ Control {
             border.color: Theme.outline
         }
 
-        ColumnLayout {
-            anchors.fill: parent
-            anchors.margins: Theme.spaceLg
-            spacing: Theme.spaceSm
+        Rectangle {
+            anchors.left: parent.left
+            anchors.bottom: parent.bottom
+            anchors.margins: Theme.spaceMd
+            width: Math.min(parent.width - Theme.spaceMd * 2, backdropCaption.implicitWidth + Theme.spaceLg * 2)
+            height: backdropCaption.implicitHeight + Theme.spaceMd * 2
+            radius: Theme.cornerMedium
+            color: Qt.rgba(Theme.surface.r, Theme.surface.g, Theme.surface.b, 0.86)
+            border.width: 1
+            border.color: Theme.outline
 
-            Label {
-                text: qsTr("LiquidBackdrop")
-                color: Theme.ink
-                font.pixelSize: Theme.titleSize
-                font.bold: true
-            }
-            Label {
-                text: backdrop.shaderActive
-                    ? qsTr("Path: GLSL aurora.frag.qsb shader active — move pointer across surface")
-                    : qsTr("Path: Software fallback active — smoothly animated layered lobes")
-                color: Theme.inkMuted
-                font.pixelSize: Theme.bodySize
-                wrapMode: Text.WordWrap
-                Layout.fillWidth: true
+            ColumnLayout {
+                id: backdropCaption
+                anchors.fill: parent
+                anchors.margins: Theme.spaceMd
+                spacing: 4
+
+                Label {
+                    text: qsTr("LiquidBackdrop")
+                    color: Theme.ink
+                    font.pixelSize: Theme.titleSize
+                    font.bold: true
+                }
+                Label {
+                    text: backdrop.shaderActive
+                        ? qsTr("Path: GLSL aurora.frag.qsb shader active — move pointer across surface")
+                        : qsTr("Path: Software fallback active — smoothly animated layered lobes")
+                    color: Theme.inkMuted
+                    font.pixelSize: Theme.bodySize
+                    wrapMode: Text.WordWrap
+                    Layout.fillWidth: true
+                }
             }
         }
     }

@@ -61,6 +61,11 @@ Reveal {
         staggerTimer.stop()
     }
 
+    onGroupChanged: {
+        if (group)
+            group.registerIndex(index)
+    }
+
     onIndexChanged: {
         if (group)
             group.registerIndex(index)

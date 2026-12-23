@@ -28,6 +28,7 @@ Item {
         else
             _activeDir = direction
         if (!Theme.motionEnabled || !visible) {
+            transitionSpring.target = 1.0
             transitionSpring.snap(1.0)
             return
         }
@@ -36,13 +37,17 @@ Item {
     }
 
     onVisibleChanged: {
-        if (!visible && transitionSpring.running)
+        if (!visible && transitionSpring.running) {
+            transitionSpring.target = 1.0
             transitionSpring.snap(1.0)
+        }
     }
 
     SpringDynamics {
         id: transitionSpring
         preset: root.springPreset
+        target: 1.0
+        value: 1.0
     }
 
     Component.onCompleted: {
@@ -51,6 +56,7 @@ Item {
         if (animateOnMount && Theme.motionEnabled) {
             trigger(direction)
         } else {
+            transitionSpring.target = 1.0
             transitionSpring.snap(1.0)
         }
     }
@@ -70,8 +76,10 @@ Item {
     Connections {
         target: Theme
         function onMotionEnabledChanged() {
-            if (!Theme.motionEnabled)
+            if (!Theme.motionEnabled) {
+                transitionSpring.target = 1.0
                 transitionSpring.snap(1.0)
+            }
         }
     }
 

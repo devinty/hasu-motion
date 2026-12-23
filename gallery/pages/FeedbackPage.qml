@@ -13,6 +13,7 @@ Control {
         spacing: Theme.spaceLg
 
     ExpressiveText {
+        Layout.fillWidth: true
         text: qsTr("Expressive Hover, Press & Focus")
         role: "headline"
         mode: "words"

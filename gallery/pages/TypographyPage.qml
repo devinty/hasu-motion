@@ -175,7 +175,9 @@ Control {
             anchors.fill: parent
             spacing: Theme.spaceSm
             Label {
-                text: qsTr("Unicode, Non-Latin & Code-Point Safe Characters")
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                text: qsTr("Unicode, Non-Latin & Bidi-Safe Shaping (RTL/complex scripts animate whole-text to preserve shaping)")
                 color: Theme.inkMuted
                 font.bold: true
             }

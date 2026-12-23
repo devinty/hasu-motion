@@ -40,7 +40,7 @@ All `0.1.0-alpha.1` and `0.2.0-alpha.1` APIs, property names, defaults, and them
 | `ContainerTransform` | Fluid morphing container (`expanded`, `compactWidth`/`Height`/`Radius`/`Color`, `expandedWidth`/`Height`/`Radius`/`Color`, `expandAnchor`, `flowLayout`, `closeOnEscape`, `tapCompactToExpand`, `compactContent`, `expandedContent`, `open()`, `close()`, `toggle()`). Preserves declarative bindings across `reducedMotion` toggles. |
 | `SharedElementScope` | Coordinate container managing flying hero proxies for matching `SharedElement` endpoints (`springPreset`, `finishAllFlights()`, and additive `clearSnapshots()`). Caps retained geometry snapshots via a 64-entry LRU, drops `contentDelegate` references on source destruction, cleans up immediately if a target element is destroyed mid-flight or the scope is hidden/destroyed, tracks live target geometry via `FrameAnimation`, and keeps proxy `Loader`s input-disabled. |
 | `SharedElement` | Hero endpoint (`scope`, `heroId`, `active`, `radius`, `color`, `borderColor`, `borderWidth`, `label`, `labelColor`, `contentDelegate`). Interrupts and retargets mid-flight when `active` flips back before settle without corrupting snapshots on rapid same-turn flips. |
-| `ExpressiveText` | Animated typography (`text`, `role`: `"display"`, `"headline"`, `"title"`, `"body"`, `"label"`, `"caption"`, `mode`: `"words"`, `"chars"`, `"morph"`, `"simple"`, `revealed`, `emphasized`, `numeric`, `value`, `decimals`, `prefix`, `suffix`). Uses a single frame-synchronized wave driver (zero per-token `Timer`/`Connections`) for `"words"`/`"chars"` (UTF-16 surrogate-pair and combining-mark safe; recommended for short headings/labels rather than long prose — note `Flow` left-aligns tokens), an interruptible `SpringDynamics` driver for `"morph"`, and critically damped clamped numeric transitions (zero overshoot) with `decimals` clamped `0..20` and non-finite `value` guarded. Stops wave animation when hidden; collapses to single `Text` under `!Theme.motionEnabled`; preserves `Accessible.StaticText`. |
+| `ExpressiveText` | Animated typography (`text`, `role`: `"display"`, `"headline"`, `"title"`, `"body"`, `"label"`, `"caption"`, `mode`: `"words"`, `"chars"`, `"morph"`, `"simple"`, `revealed`, `emphasized`, `numeric`, `value`, `decimals`, `prefix`, `suffix`). Computes `implicitWidth` from unwrapped text metrics (never circularly from wrapped `Flow`), keeping single-line headings unwrapped on wide layouts. Uses a single frame-synchronized wave driver (zero per-token `Timer`/`Connections`) for `"words"`/`"chars"` with grapheme-cluster grouping (combining marks, variation selectors, keycaps, skin-tone modifiers, emoji ZWJ sequences, and regional flag pairs). Automatically falls back to native whole-text HarfBuzz/FriBidi shaping for RTL/bidirectional text (`"chars"` and `"words"`) and complex Indic/SE-Asian scripts (`"chars"`). Recommended for short headings/labels rather than long prose; note `Flow` left-aligns tokens. Uses interruptible `SpringDynamics` for `"morph"` and critically damped clamped numeric transitions (zero overshoot) with `decimals` clamped `0..20`. Stops wave animation when hidden; collapses to single `Text` under `!Theme.motionEnabled`; preserves `Accessible.StaticText`. |
 
 ## Shaders (with Software Fallbacks) & Gestures
 
@@ -51,6 +51,59 @@ All `0.1.0-alpha.1` and `0.2.0-alpha.1` APIs, property names, defaults, and them
 | `ShimmerEffect` | Diagonal highlight sweep (`running`, `color`, `intensity` clamped `0..1`, `bandWidth`, `cornerRadius`, `cycleDuration`). Uses `sheen.frag.qsb` on GPU RHI and gradient sweep fallback on software renderer; paused when hidden/zero-opacity/zero-intensity and static under `reducedMotion`. |
 | `GestureCard` | Interactive draggable `Surface` (`allowHorizontal`, `allowVertical`, `dismissible`, `dismissThreshold`, `dismissDistance`, `maxElasticOffset`). Hands finite-clamped pointer velocity (`±4000 px/s`) to `SpringDynamics` on release; interruptible mid-flight; fades smoothly back in on `reset()`; uses `activeFocusOnTab: !_isDismissed || activeFocus` (preserves Escape undo while focused, excludes dismissed cards from Tab once unfocused; never forces `focus: true`); supports Left/Right/Escape keys. Inside vertical `Flickable`/`ListView`, set `allowVertical: false` to avoid competing with scrolling. Signals: `dismissed(direction)`, `snappedBack()`. |
 | `ElasticSheet` | Three-detent draggable sheet (`detent`: `"collapsed"`, `"half"`, `"expanded"`, `collapsedHeight`, `halfRatio`, `expandedRatio`, `scrimEnabled`). Snaps to finite-clamped velocity-projected detent via `SpringDynamics` without breaking bindings or losing flick velocity; disables/hides body content when collapsed; uses `activeFocusOnTab: true` with `Accessible.Pane`/`Accessible.Button` metadata; supports `openHalf()`, `expand()`, `collapse()`, `cycleDetent()`, and Escape/Up/Down keys. |
+
+## Adaptive Layouts & Headers (5 new — Theme 2.0)
+
+| Type | Contract & Usage |
+| --- | --- |
+| `PanelHeader` | Responsive page/panel heading (`title`, `subtitle`, `iconText`, `statusText`, `statusTone`, `titleRole`, `titleMode`, `stackBreakpoint`: `640`, `showDivider`). Default alias `actions` places trailing controls. Allocates actual remaining width to `ExpressiveText` so wide headings stay on 1 line and narrow widths stack cleanly. |
+| `SectionHeader` | Lightweight section title (`title`, `subtitle`, `badgeText`, `badgeTone`, default `trailing` alias). |
+| `AdaptiveSplit` | Responsive two-pane container (`stackBreakpoint`: `720`, `minFirstWidth`, `maxFirstWidth`, `preferredRatio`: `0.42`, `spacing`, `resizable`, `singlePane`, `selectedPane`, `firstContent`, `secondContent`). Keeps both panes alive across side-by-side/stacked/single transitions (zero `Loader` destruction). Optional draggable splitter divider centered in the gap. |
+| `AdaptiveGrid` | `Item` wrapping `GridLayout` (`minItemWidth`: `220`, `maxColumns`: `4`, `gap`, readonly `computedColumns`/`columns`, default `contentData`). Computes columns strictly from parent-assigned width to avoid recursive `GridLayout` rearrange warnings. |
+| `AdaptiveToolbar` | Responsive toolbar (`title`, `subtitle`, `stackBreakpoint`: `560`, `leading`, `primaryActions`, `secondaryActions`). Wraps actions via `Flow` on narrow viewports so essential actions never clip. |
+
+## Core Controls, Forms, Chips, Navigation & Overlays (19 new — Theme 2.0)
+
+| Type | Contract & Usage |
+| --- | --- |
+| `ChoiceCard` | Generic single/multi-selection card (`leadingLabel`, `title`, `subtitle`, `selected`, `multiple`, `error`, `tone`, `mono`, `indicatorVisible`, `cornerRadius`, default `trailingData`). Dynamic natural height from assigned width & content (1-line, multiline, 5,000-char, newlines, unbroken identifiers, Unicode). Visual-only indicator prevents duplicate toggles; works inside `ListView`. |
+| `SelectableRow` | Lightweight virtualized-list row (`leadingLabel`, `title`, `subtitle`, `badgeText`, `badgeTone`, `selected`, `showDivider`, default `trailingData`). Zero shaders/persistent springs per idle row (10,000-row `ListView` initializes in `6 ms` with `9` live delegates). |
+| `CheckControl` | Styled `CheckBox` with tri-state (`PartiallyChecked`), `FocusRing`, font forwarding, elision, and `Accessible.CheckBox`. |
+| `RadioControl` | Styled `RadioButton` with spring dot indicator, `FocusRing`, font forwarding, elision, and mutual exclusion. |
+| `ValueSlider` | Styled `Slider` (`tone`), active fill track, spring thumb, `FocusRing`, and `Accessible.Slider`. |
+| `ExpressiveField` | Native `TextField` wrapper (`label`, `text`, `placeholderText`, `supportingText`, `errorText`, `clearable`, `readOnly`, `echoMode`, `inputMethodHints`, `validator`, `maximumLength`, `font`, `leadingText`, `trailingText`, `mono`). Resets `cursorPosition: 0` when `readOnly`; preserves native selection, clipboard, undo/redo, IME, and shortcuts. Signals: `accepted()`, `cleared()`, `editingFinished()`. |
+| `SearchField` | Native `TextField` search input (`text`/`query`, `placeholderText`, `shortcutHint`, `busy`, `font`). Escape clears non-empty text; busy spinner halts when hidden/`!Theme.motionEnabled`. Signals: `accepted(query)`, `cleared()`. |
+| `ExpressiveTextArea` | Native `ScrollView` + `TextArea` (`label`, `text`, `placeholderText`, `supportingText`, `errorText`, `readOnly`, `mono`, `font`, `minHeight`). Dynamic wrapping, selectable read-only mode, full native editing. |
+| `FilterChip` | Interactive selectable/removable chip (`text`, `selected`, `removable`, `hasCount`, `count`, `compact`, `tone`). Inherits `AbstractButton.toggled()`; `removed()` stops event propagation so removing never toggles selection. Exact `contentRow.implicitWidth` sizing prevents premature truncation. |
+| `NavigationRail` | Grouped, collapsible desktop rail (`model` of `{label|title, subtitle, icon, badge, badgeTone, group}`, `currentIndex`, `collapsed`, `expandedWidth`, `collapsedWidth`, `headerData`, `footerData`, signal `activated(index)`). Keyboard Up/Down wrapping, collapsed tooltips, scroll overflow, zero idle animation. |
+| `TabStrip` | Scrollable horizontal dynamic tabs (`model` of strings or `{label, disabled}`, `currentIndex`, `closable`, `springPreset`, signals `activated(index)`, `closeRequested(index)`). Left/Right/Home/End skip disabled tabs cleanly; animated underline indicator. |
+| `BreadcrumbBar` | Generic activatable path (`model` of strings or `{label}`, `separator`: `"/"`, signal `activated(index)`). Last item is non-clickable current location. |
+| `MotionDialog` | Modal Qt Quick Controls `Dialog` (`title`, `description`, `primaryText`, `secondaryText`, `primaryDestructive`, `primaryEnabled`, `busy`, `minWidth`, `maxWidth`, `scrollable`, default `bodyData`, signals `primaryClicked()`, `secondaryClicked()`). Sticky header & footer, scrollable body, Escape policy, `busy` blocks auto-close, modal scrim. |
+| `MotionPopover` | Floating `Popup` (`cornerRadius`, `maxWidth`, `minWidth`) using `Surface` tone `"floating"` with Escape dismissal and smooth enter/exit transitions. |
+| `InlineMessage` | Non-blocking feedback banner (`tone`: `"info"`, `"success"`, `"warning"`, `"danger"`, `"neutral"`, `title`, `message`, `actionText`, `dismissible`, signals `actionClicked()`, `dismissed()`). |
+| `NotificationStack` | Bounded toast/snackbar queue (`maxVisible`: `3`, `defaultDurationMs`: `4200`, `spacing`, methods `show(opts)`, `dismiss(id)`, `clear()`, signals `actionTriggered(id)`, `notificationDismissed(id)`). Persistent errors (`tone: "danger"`) stay until dismissed unless overridden. |
+| `StateView` | Reusable `loading`/`empty`/`error`/`unavailable` state surface (`state`, `title`, `message`, `actionText`, `iconText`, signal `actionClicked()`). Halts indeterminate `ProgressRing` when hidden. |
+| `DragHandle` | Generic reorder grip affordance (`active`, `accessibleLabel`). Consumer owns all model mutation. |
+| `DropIndicator` | Generic insertion line (`active`, `orientation`: `"horizontal"`/`"vertical"`, `color`). |
+
+## Data Visualization Primitives (6 new — Zero Qt Charts Dependency)
+
+| Type | Contract & Usage |
+| --- | --- |
+| `MetricDisplay` | Generic KPI display (`label`, `value`, `hasValue` to distinguish missing vs `0`, `missingText`: `"—"`, `decimals`, `prefix`, `suffix`, `deltaText`, `deltaTone`, `role`, `animate`, `valueColor`). Uses `tabularNums` and `Flow`-wrapped delta badge so tight cards never overflow. |
+| `ProgressRing` | Determinate/indeterminate circular ring (`value`, `minimum`, `maximum`, `indeterminate`, `size`, `thickness`, `tone`, `trackColor`, `accessibleLabel`, default `centerData`). Pure `Canvas`, critically damped (zero overshoot), repaints only on changes/active spin. |
+| `SegmentedRing` | Multi-segment donut (`segments`: `[{label, value, color}]`, `size`, `thickness`, `gapDegrees`, `emptyColor`, default `centerData`). Pure `Canvas`, accessible text summary. |
+| `DistributionBar` | Stacked horizontal segment bar (`segments`, `barHeight`, `showLegend`, `emptyText`). Shows zero-state cleanly with accurate percentage legend. |
+| `BarSeries` | Horizontal/vertical bar chart (`model`: `[{label, value, color}]`, `orientation`, `selectedIndex`, `showValues`, `emptyText`, `decimals`, signal `activated(index)`). Positive & negative values share a common zero baseline. |
+| `Sparkline` | Lightweight trend polyline (`values`, `autoDomain`, `minValue`, `maxValue`, `tone`, `highlightIndex`, `showArea`, `strokeWidth`, `emptyText`, `maxPoints`: `256`). Breaks strokes strictly on `null`/`undefined`/`NaN` (never fabricates interpolated lines). |
+
+## Theme 2.0 Tokens & Profiles
+
+- **Profiles (`Theme.profile`)**: `"legacy"`, `"aurora"` (default, exact original palette), `"studio"`, `"expressive"`, `"calm"`, `"highContrast"` (WCAG AAA `>= 7:1` primary text). Independent of `Theme.dark`, `Theme.density`, `Theme.fontScale`, and `Theme.reducedMotion`.
+- **Density (`Theme.density`)**: `"compact"`, `"comfortable"` (default), `"spacious"` — drives `controlHeight`, `compactControlHeight`, `fieldHeight`, `chipHeight`, `rowHeight`, `cardPadding`, `dialogPadding`, `toolbarSpacing`, `itemSpacing`.
+- **Typography scaling (`Theme.fontScale`)**: clamped `0.8..2.0`, non-finite defaults to `1.0`. Extended roles `displayLargeSize`..`monoSize`, `monoFontFamily`, `lineHeightTight`/`Normal`/`Relaxed`.
+- **Semantic motion policies**: `Theme.motionPolicyParams(policy)` (`"micro"`, `"selection"`, `"navigation"`, `"morph"`, `"gesture"`, `"dialog"`, `"progress"`, `"decorative"`).
+- **CMake optional install**: `-DHASU_MOTION_INSTALL=ON` exports `HasuMotionConfig.cmake` (`Hasu::Motion` alias), verified with a standalone installed consumer build.
 
 ## Usage & Recommended Motion Patterns
 
@@ -107,19 +160,24 @@ Item {
 
 ### Coordinated Staggered List
 
-Pass `count` explicitly on `StaggerItem` so shrinking dynamic lists preserve tight reverse-exit timing:
+Pass `count` explicitly on `StaggerItem` so shrinking dynamic lists preserve tight reverse-exit timing. Because `StaggerItem` defines its own `property int index`, wrap `StaggerItem` in an `Item` delegate inside `Repeater` and bind `index: slot.index` (avoid declaring `required property int index` directly on `StaggerItem`, which shadows `StaggerItem.index` in Qt 6 QML and leaves every item stuck at index `0`):
 
 ```qml
 StaggerGroup { id: listGroup; shown: true; stepDelay: 40; reverseOnExit: true }
 Repeater {
     model: itemsModel.length
-    delegate: StaggerItem {
+    delegate: Item {
+        id: slot
         required property int index
-        group: listGroup
-        index: index
-        count: itemsModel.length
-        animateOnMount: true
-        // ...
+        width: 160; height: 96
+
+        StaggerItem {
+            anchors.fill: parent
+            group: listGroup
+            index: slot.index
+            count: itemsModel.length
+            animateOnMount: true
+        }
     }
 }
 ```

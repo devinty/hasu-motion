@@ -20,6 +20,7 @@ Control {
             Layout.fillWidth: true
             spacing: 4
             ExpressiveText {
+                Layout.fillWidth: true
                 text: qsTr("Staggered Choreography & Reveal")
                 role: "headline"
                 mode: "words"
@@ -61,35 +62,41 @@ Control {
         rowSpacing: Theme.spaceMd
 
         Repeater {
+            id: staggerRepeater
             model: 8
-            delegate: StaggerItem {
+            delegate: Item {
+                id: tileSlot
                 required property int index
-                group: staggerGroup
-                index: index
-                count: 8
                 Layout.fillWidth: true
                 Layout.preferredHeight: 96
 
-                Surface {
+                StaggerItem {
                     anchors.fill: parent
-                    tone: index % 2 === 0 ? "elevated" : "accent"
-                    outlined: true
-                    cornerRadius: Theme.cornerMedium
+                    group: staggerGroup
+                    index: tileSlot.index
+                    count: 8
 
-                    ColumnLayout {
-                        anchors.centerIn: parent
-                        spacing: 4
-                        Label {
-                            Layout.alignment: Qt.AlignHCenter
-                            text: qsTr("Tile #%1").arg(index + 1)
-                            color: Theme.ink
-                            font.bold: true
-                        }
-                        Label {
-                            Layout.alignment: Qt.AlignHCenter
-                            text: qsTr("delay %1 ms").arg(Theme.staggerDelay(index, staggerGroup.stepDelay))
-                            color: Theme.inkMuted
-                            font.pixelSize: Theme.captionSize
+                    Surface {
+                        anchors.fill: parent
+                        tone: tileSlot.index % 2 === 0 ? "elevated" : "accent"
+                        outlined: true
+                        cornerRadius: Theme.cornerMedium
+
+                        ColumnLayout {
+                            anchors.centerIn: parent
+                            spacing: 4
+                            Label {
+                                Layout.alignment: Qt.AlignHCenter
+                                text: qsTr("Tile #%1").arg(tileSlot.index + 1)
+                                color: Theme.ink
+                                font.bold: true
+                            }
+                            Label {
+                                Layout.alignment: Qt.AlignHCenter
+                                text: qsTr("delay %1 ms").arg(Theme.staggerDelay(tileSlot.index, staggerGroup.stepDelay))
+                                color: Theme.inkMuted
+                                font.pixelSize: Theme.captionSize
+                            }
                         }
                     }
                 }

@@ -11,6 +11,31 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - **Proposed first stable release**: `1.0.0` (or `0.2.0` if Hasu prefers keeping minor alignment with `hasu` and `hasu-kernel` during beta) after physical GPU/display visual verification and cross-repository sign-off.
 - No final stable release tag is published until cross-repository integration validation is complete.
 
+## [Unreleased] — Next-Gen Expressive Design System (`feature/next-gen-motion`)
+
+### Added (23 new public components — 51 total, 100% backward compatible)
+
+- **Theme 2.0 (`Theme.qml`)**: 6 appearance profiles (`legacy`, `aurora`, `studio`, `expressive`, `calm`, `highContrast`), 3 density modes (`compact`, `comfortable`, `spacious`), independent `fontScale` (`0.8..2.0`), semantic surface/foreground/interaction/accent/shape/spacing/typography role tokens, `ambientEffectsEnabled`, `profileMotionScale`, and `motionPolicyParams()`.
+- **Upgraded existing components**: Extended `Surface.tone`, opt-in `Action.variant` (`primary`, `secondary`, `outlined`, `text`, `destructive`, `compact`, `icon`) + `loading` + `iconText` (keeping `contentItem: Label`), and `ExpressiveText` `maxAnimatedTokens` + `tabularNums` + `selectable` + extended typography roles.
+- **Adaptive layouts (5)**: `PanelHeader`, `SectionHeader`, `AdaptiveSplit`, `AdaptiveGrid`, `AdaptiveToolbar`.
+- **Controls, forms, chips (6)**: `ChoiceCard`, `SelectableRow`, `ExpressiveField`, `SearchField`, `ExpressiveTextArea`, `FilterChip`.
+- **Navigation, overlays & feedback (6)**: `NavigationRail`, `TabStrip`, `BreadcrumbBar`, `MotionDialog`, `InlineMessage`, `NotificationStack`.
+- **Generic data visualization (6, zero Qt Charts dependency)**: `MetricDisplay`, `ProgressRing`, `SegmentedRing`, `DistributionBar`, `BarSeries`, `Sparkline` (genuine missing-data gaps).
+- **Gallery (16 pages)**: Upgraded shell to `NavigationRail` + diagnostics strip + CLI flags (`--page`, `--theme`, `--profile`, `--density`, `--reduced-motion`, `--width`, `--height`, `--stress`). Added `Foundations`, `Controls`, `Studio Workspace`, `Insights Overview`, and `Focused Workflow`.
+- **Documentation**: Added `HARDWARE_TESTING.md` (Fish/NixOS/Hyprland/Docker restricted GPU script), `CONSUMER_GUIDE.md`, and `BENCHMARKS.md`.
+- **Tests**: Expanded from 35 → **45 tests** covering all 6 profiles' WCAG contrast, density/fontScale, Action variants/loading, adaptive layouts, `ChoiceCard` 5k-char dynamic heights, `FilterChip` remove isolation, `TabStrip`/`MotionDialog`/`NotificationStack`, all 6 visualization primitives, 10k-row virtualized `ListView`, and 100x dialog/chip lifecycle stress.
+- **Additional generic components (7 new — 58 total)**: `StateView` (`loading`/`empty`/`error`/`unavailable` with retry), `CheckControl`, `RadioControl`, `ValueSlider`, `MotionPopover`, `DragHandle`, `DropIndicator`.
+- **Optional CMake package install (`HASU_MOTION_INSTALL=ON`)**: Added `cmake/HasuMotionConfig.cmake.in`, `GNUInstallDirs`, and `CMakePackageConfigHelpers` exporting `Hasu::Motion` + plugin/resource object targets; verified via standalone installed consumer build with zero source-checkout references.
+- **Eliminated all `Qt Quick Layouts: Detected recursive rearrange` warnings**: Refactored `AdaptiveGrid` to wrap `GridLayout` inside an `Item` (computes `columns` strictly from parent-assigned width). Fixed `TabStrip` keyboard navigation skipping disabled tabs and `WorkflowPage` slicing `BreadcrumbBar` to the active step.
+- **Expanded verification (45 → 54 tests)**: Added independent C++ reference analytical spring solver (24–240 Hz + irregular `dt` + empirical preset settle/overshoot/peak velocity), 1,000-item bounded stagger check, rapid `A→B→C→D→A` + 5x `reducedMotion` cycles, 9-resolution responsive matrix (`320x568` → `2560x1440`), 5-level font-scale matrix (`1.0` → `2.0`), idle animation gating audit, `QPointer` destruction checks, and tests for all 7 new components. Added [VERIFICATION.md](VERIFICATION.md) and documented all 58 components in [API.md](API.md).
+- **Zero `qmllint` warnings** across all 58 components (resolved remaining warnings including `FocusRing.qml` and `DragHandle.qml`).
+- **Final verification & visual-audit correction pass (54 → 57 tests)**:
+  - Fixed `ExpressiveText._exceedsTokenLimit` to enforce exact grapheme/word token counts via cached `_candidateTokens` (preserving O(1) pre-check for huge strings) instead of a coarse length heuristic.
+  - Fixed `NavigationHost` `transitionSpring` resting state (`target: 1.0; value: 1.0`) so `SpringDynamics.onCompleted` cannot clobber mounted views back to `opacity: 0.25` when `motionEnabled` is `true` (resolved dimmed initial panes on `StudioWorkspacePage` and `WorkflowPage`).
+  - Fixed `PanelHeader` narrow-width `StateBadge` overlap (`Text.WrapAtWordBoundaryOrAnywhere` + stacked badge row) and action-row wrapping at `1024x768` (explicit unwrapped `_unwrappedWidth` allocation).
+  - Replaced fullwidth `＋` glyph on `ControlsPage` with universal ASCII `+`, made `StudioWorkspacePage` `SearchField` responsive, auto-collapsed the gallery `NavigationRail` below `820 px`, added footer elision, and expanded `--capture-dir` to all **16 gallery pages** (21 screenshots, 0 warnings).
+  - Strengthened `responsiveMatrixBreakpoints()` and `fontScaleMatrixZeroClipping()`, and added `themeProfileDensityModeFontMatrix()` (108 combos), `longMultilineBidiCjkEmojiStress()`, and `runtimeTelemetryAnd10kScroll()` (57/57 Debug, Release, ASan+UBSan; 9/9 targeted LSan).
+
 ## [Unreleased] — Stabilization (`stabilize/release-readiness`)
 
 ### Compatibility
@@ -19,6 +44,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - `VERSION.cmake` remains `0.2.0-alpha.1` during concurrent Desktop development; bump to `0.2.0-rc.1` after integration alignment.
 
 ### Fixed
+
+- **Hardware-validation correction pass (following physical NixOS Hyprland / AMD Radeon Renoir / Wayland / OpenGL RHI testing of `672f65e`)**:
+  - **`ExpressiveText` unnecessary heading wrapping at `1920x1080`**: Replaced circular `implicitWidth: tokenFlow.implicitWidth` / `Flow.width: implicitWidth` (which collapsed headings to the widest single word when `width` started at `0`) with unwrapped width computed from `baseText.implicitWidth` and `tokenRepeater` delegates, plus `Layout.fillWidth: true` on gallery headings (`Overview`, `Springs`, `Feedback`, `Morph & Hero`, `Choreography`, `Shaders`).
+  - **`ChoreographyPage` all 8 tiles displaying `Tile #1` / `delay 0 ms`**: In Qt 6 QML, declaring `required property int index` directly on a `StaggerItem` delegate (plus `index: index`) shadowed `StaggerItem`'s own `property int index`, leaving every tile at `index = 0` (`_highestIndex = 0`, zero stagger delay). Wrapped the delegate in `Item { id: tileSlot; required property int index; StaggerItem { index: tileSlot.index } }`, added `onGroupChanged` registration in `StaggerItem.qml`, and updated `API.md`'s example accordingly.
+  - **`ExpressiveText` disconnected/reversed Arabic & complex Unicode shaping**: Added `_hasBidiOrRtl` and `_hasComplexShaping` guards so RTL/bidirectional text (Arabic, Hebrew, Syriac, etc., in both `"chars"` and `"words"` modes) and complex shaping scripts (Indic, Thai, Lao, Tibetan, Myanmar, Khmer, Mongolian in `"chars"` mode) automatically fall back to native whole-text HarfBuzz/FriBidi shaping. Upgraded `_splitCodePoints` to preserve full grapheme clusters including emoji ZWJ sequences (`\u200D`), skin-tone modifiers, regional indicator flag pairs, variation selectors, and keycaps.
+  - **`MorphPage` `Open Composer` label alignment & card headers**: Wrapped `compactContent`'s `RowLayout` in an `Item` (since `ContainerTransform`'s `Loader` resizes its direct root item to fill `compactWidth x compactHeight`) so `"Open Composer"` centers cleanly. Added `Layout.fillWidth: true` on `MorphPage` and `SpringsPage` header `Label`s so trailing buttons align flush right.
+  - **`ShadersPage` `LiquidBackdrop` text contrast**: Placed the title/subtitle caption in a `Qt.rgba(Theme.surface, 0.86)` pill over the vivid `intensity: 0.65` Aurora shader so foreground `ink` and `inkMuted` stay well above WCAG `4.5:1` across peak lobe overlaps in both dark and light themes without altering `Theme.qml` opaque surface defaults.
+  - **Regression suite (30 → 35 tests)**: Added `expressiveTextSingleLineHeadingGeometry`, `staggerRepeaterUniqueIndicesAndDelays`, `expressiveTextBidiAndGraphemeShaping`, `containerTransformCompactCentering`, and `liquidBackdropReadabilityContrast`. Expanded `gallery/main.cpp` `--capture-dir` to capture live-motion (`reducedMotion: false`) screenshots across all core pages at `1920x1080`, `1024x768`, and `560x760`.
 
 - **Product-quality refinement pass (`stabilize/release-readiness`)**:
   - **`TogglePill` double-counted `implicitWidth` & `leftPadding` (caught via screenshot inspection)**: Fixed `TogglePill.implicitWidth` double-counting `track.width + control.spacing` and fixed `contentItem.leftPadding` double-adding `control.leftPadding`, eliminating premature truncation (`"P..."`, `"Sw..."`, `"Wide trac..."`) on inline toggles in `ShadersPage` and `TypographyPage`. Also synchronized `Behavior.enabled` before `complete()` on `reducedMotion` toggles.
