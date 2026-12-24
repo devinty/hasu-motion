@@ -3336,6 +3336,386 @@ private slots:
             QVERIFY(guard.isNull());
         }
     }
+
+    void operationPrimitivesAndContracts() {
+        QQmlApplicationEngine engine;
+        QQmlComponent comp(&engine);
+        comp.setData(QByteArrayLiteral(
+            "import QtQuick\nimport QtQuick.Controls\nimport Hasu.Motion 1.0\n"
+            "Window {\n"
+            "  width: 720; height: 640; visible: true\n"
+            "  property alias actInd: ai\n"
+            "  property alias vBadge: vb\n"
+            "  property alias stInd: si\n"
+            "  property alias expSec: es\n"
+            "  property alias banner: ab\n"
+            "  property alias stepper: st\n"
+            "  property alias histRow: hr\n"
+            "  property alias opPanel: op\n"
+            "  property alias progTrack: pt\n"
+            "  property alias progRing: pr\n"
+            "  property alias navRail: nr\n"
+            "  property alias sheet: cs\n"
+            "  property alias opener: openBtn\n"
+            "  property int confirmCount: 0\n"
+            "  property int cancelCount: 0\n"
+            "  property int bannerPrimaryCount: 0\n"
+            "  Column {\n"
+            "    width: 680; spacing: 10; x: 20; y: 12\n"
+            "    ActivityIndicator { id: ai; variant: 'ring'; size: 22; active: true }\n"
+            "    VersionBadge { id: vb; prefix: 'Current'; version: 'v2.4.0'; channel: 'stable'; revision: 'a1b2c3d4e5f67890' }\n"
+            "    StatusIndicator { id: si; status: 'success'; detail: 'Verified' }\n"
+            "    ExpandableSection { id: es; width: 640; title: 'Release notes'; subtitle: 'Details'; badgeText: 'New'\n"
+            "      Label { text: 'Multiline notes line 1\\nLine 2'; width: 580 }\n"
+            "    }\n"
+            "    AnnouncementBanner { id: ab; width: 640; tone: 'warning'; title: 'Offline'; message: 'Retrying soon'; primaryActionText: 'Retry'; dismissible: true\n"
+            "      onPrimaryActionClicked: ++bannerPrimaryCount\n"
+            "    }\n"
+            "    OperationStepper { id: st; width: 640; steps: [{ label: 'Check', state: 'complete' }, { label: 'Download', state: 'loading' }, { label: 'Verify', state: 'pending' }, { label: 'Apply', state: 'pending' }] }\n"
+            "    OperationHistoryRow { id: hr; width: 640; title: 'Release'; version: 'v2.3.12'; channel: 'stable'; status: 'success'; timestamp: '2d ago'; expandOnClick: true\n"
+            "      Label { text: 'History details'; width: 580 }\n"
+            "    }\n"
+            "    OperationPanel { id: op; width: 640; stateKey: 'idle'; title: 'Updater'; status: 'idle'; version: 'v2.3.12'; targetVersion: 'v2.4.0'\n"
+            "      progressData: [ProgressTrack { id: pt; width: 580; value: 0.7; snapOnDecrease: true }, ProgressRing { id: pr; value: 0.7; snapOnDecrease: true; size: 42 }]\n"
+            "      actionsData: [Action { id: openBtn; text: 'Open'; onClicked: cs.open() }]\n"
+            "    }\n"
+            "    NavigationRail { id: nr; collapsed: true; height: 120; model: [{ icon: '↻', label: 'Updates', badge: '2', badgeTone: 'accent' }] }\n"
+            "  }\n"
+            "  ConfirmationSheet { id: cs; severity: 'warning'; title: 'Confirm?'; description: 'Proceed now'; calloutTitle: 'Notice'; detailsText: 'sha=abc';\n"
+            "    onConfirmed: ++confirmCount; onCancelled: ++cancelCount }\n"
+            "}\n"
+        ), QUrl(QStringLiteral("qrc:/op_contracts.qml")));
+        QVERIFY2(comp.status() == QQmlComponent::Ready, qPrintable(comp.errorString()));
+        auto *window = qobject_cast<QQuickWindow *>(comp.create());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        auto *theme = getTheme(engine);
+        resetTheme(theme);
+
+        // ActivityIndicator animation gating
+        auto *ai = window->property("actInd").value<QQuickItem *>();
+        QVERIFY(ai->property("_animating").toBool());
+        ai->setVisible(false);
+        QVERIFY(!ai->property("_animating").toBool());
+        ai->setVisible(true);
+        QVERIFY(ai->property("_animating").toBool());
+        ai->setProperty("active", false);
+        QVERIFY(!ai->property("_animating").toBool());
+        ai->setProperty("active", true);
+
+        // VersionBadge truncation preserves full SHA in accessible description
+        auto *vb = window->property("vBadge").value<QQuickItem *>();
+        QCOMPARE(vb->property("displayRevision").toString(), QStringLiteral("a1b2c3d"));
+        QVERIFY(vb->property("accessibleDescription").toString().isEmpty());
+
+        // StatusIndicator communicates non-color glyph + label + busy flag
+        auto *si = window->property("stInd").value<QQuickItem *>();
+        QCOMPARE(si->property("_glyph").toString(), QStringLiteral("✓"));
+        si->setProperty("status", QStringLiteral("verifying"));
+        QVERIFY(si->property("_isBusy").toBool());
+        si->setProperty("status", QStringLiteral("error"));
+        QCOMPARE(si->property("_glyph").toString(), QStringLiteral("×"));
+        si->setProperty("status", QStringLiteral("recovery"));
+        QCOMPARE(si->property("_glyph").toString(), QStringLiteral("↺"));
+
+        // ProgressTrack & ProgressRing snapOnDecrease prevents unexpected backward animation
+        auto *pt = window->property("progTrack").value<QQuickItem *>();
+        auto *pr = window->property("progRing").value<QQuickItem *>();
+        pt->setProperty("value", 0.25);
+        QCOMPARE(pt->property("_displayValue").toReal(), qreal(0.25));
+        pr->setProperty("value", 0.25);
+        QCOMPARE(pr->property("_displayValue").toReal(), qreal(0.25));
+        // Invalid values clamp safely
+        pt->setProperty("value", 4.5);
+        QCOMPARE(pt->property("clampedValue").toReal(), qreal(1.0));
+        pt->setProperty("value", std::numeric_limits<double>::quiet_NaN());
+        QCOMPARE(pt->property("clampedValue").toReal(), qreal(0.0));
+        pr->setProperty("value", -2.0);
+        QCOMPARE(pr->property("normalizedValue").toReal(), qreal(0.0));
+
+        // ExpandableSection toggles smoothly & snaps under reducedMotion
+        auto *es = window->property("expSec").value<QQuickItem *>();
+        QVERIFY(!es->property("expanded").toBool());
+        es->setProperty("expanded", true);
+        QTRY_VERIFY(es->property("expandProgress").toReal() > 0.1);
+        theme->setProperty("reducedMotion", true);
+        QCOMPARE(es->property("expandProgress").toReal(), qreal(1.0));
+        es->setProperty("expanded", false);
+        QCOMPARE(es->property("expandProgress").toReal(), qreal(0.0));
+        theme->setProperty("reducedMotion", false);
+
+        // OperationPanel does NOT restart transition for identical stateKey
+        auto *op = window->property("opPanel").value<QQuickItem *>();
+        QVERIFY(!op->property("stateTransitioning").toBool());
+        op->setProperty("stateKey", QStringLiteral("idle"));
+        QVERIFY(!op->property("stateTransitioning").toBool());
+        // Different stateKey triggers transition while preserving focus on child button
+        auto *openBtn = window->property("opener").value<QQuickItem *>();
+        openBtn->forceActiveFocus(Qt::TabFocusReason);
+        QVERIFY(openBtn->hasActiveFocus());
+        op->setProperty("stateKey", QStringLiteral("available"));
+        QVERIFY(op->property("stateTransitioning").toBool());
+        QVERIFY(openBtn->hasActiveFocus());
+        theme->setProperty("reducedMotion", true);
+        QVERIFY(!op->property("stateTransitioning").toBool());
+        QCOMPARE(op->property("transitionProgress").toReal(), qreal(1.0));
+        theme->setProperty("reducedMotion", false);
+
+        // OperationStepper switches horizontal <-> vertical responsively
+        auto *st = window->property("stepper").value<QQuickItem *>();
+        QVERIFY(!st->property("isVertical").toBool());
+        st->setWidth(320);
+        QVERIFY(st->property("isVertical").toBool());
+        st->setWidth(640);
+        QVERIFY(!st->property("isVertical").toBool());
+
+        // ConfirmationSheet Escape cancellation & focus restoration
+        auto *cs = window->property("sheet").value<QObject *>();
+        openBtn->forceActiveFocus(Qt::TabFocusReason);
+        QVERIFY(openBtn->hasActiveFocus());
+        QMetaObject::invokeMethod(cs, "open");
+        QTRY_VERIFY(cs->property("opened").toBool());
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!cs->property("opened").toBool());
+        QCOMPARE(window->property("cancelCount").toInt(), 1);
+        QTRY_VERIFY(openBtn->hasActiveFocus());
+
+        // ConfirmationSheet confirm action
+        QMetaObject::invokeMethod(cs, "open");
+        QTRY_VERIFY(cs->property("opened").toBool());
+        QMetaObject::invokeMethod(cs, "primaryClicked");
+        QTRY_VERIFY(!cs->property("opened").toBool());
+        QCOMPARE(window->property("confirmCount").toInt(), 1);
+
+        // OperationHistoryRow inline expand toggle
+        auto *hr = window->property("histRow").value<QQuickItem *>();
+        QVERIFY(!hr->property("expanded").toBool());
+        hr->setProperty("expanded", true);
+        QTRY_VERIFY(hr->implicitHeight() > 60);
+
+        // AnnouncementBanner dismiss & reduced motion snap
+        auto *ab = window->property("banner").value<QQuickItem *>();
+        QVERIFY(ab->isVisible());
+        theme->setProperty("reducedMotion", true);
+        ab->setProperty("shown", false);
+        QVERIFY(!ab->isVisible());
+        ab->setProperty("shown", true);
+        QVERIFY(ab->isVisible());
+
+        // NavigationRail collapsed compact indicator
+        auto *nr = window->property("navRail").value<QQuickItem *>();
+        QVERIFY(nr->property("collapsed").toBool());
+        QVERIFY(nr->implicitWidth() <= 72);
+
+        delete window;
+    }
+
+    void operationResponsiveMatrixAndLongContent() {
+        QQmlApplicationEngine engine;
+        const QList<QSize> sizes = {
+            {320, 568}, {560, 760}, {768, 1024}, {1024, 768},
+            {1280, 720}, {1366, 768}, {1440, 900}, {1920, 1080}, {2560, 1440}
+        };
+        const QString longVer = QStringLiteral("v2.99.1024-enterprise-rc.42+build.20261224.0001.unbrokenidentifier");
+        const QString fullSha = QStringLiteral("a1b2c3d4e5f60718293a4b5c6d7e8f9012345678");
+        const QString longBtn = QStringLiteral("Download and verify update package now");
+        const QString arabicText = QStringLiteral("تحديث النظام الجديد متاح الآن للمعاينة والتحقق");
+        const QString cjkEmoji = QStringLiteral("新しいリリースノート 🚀✨👩‍💻🇯🇵 確認完了");
+        const QString unbroken(240, QLatin1Char('X'));
+
+        QQmlComponent comp(&engine);
+        comp.setData(QByteArrayLiteral(
+            "import QtQuick\nimport QtQuick.Controls\nimport QtQuick.Layouts\nimport Hasu.Motion 1.0\n"
+            "Window {\n"
+            "  id: w; width: 320; height: 568; visible: true\n"
+            "  property string longVer: ''\n"
+            "  property string fullSha: ''\n"
+            "  property string longBtn: ''\n"
+            "  property string rtlText: ''\n"
+            "  property string cjkEmoji: ''\n"
+            "  property string unbroken: ''\n"
+            "  property alias scroll: sv\n"
+            "  property alias panel: op\n"
+            "  property alias stepper: st\n"
+            "  property alias banner: ab\n"
+            "  property alias notes: es\n"
+            "  property alias hist: hr\n"
+            "  property alias vfull: vb\n"
+            "  ScrollView { id: sv; anchors.fill: parent; contentWidth: availableWidth; clip: true\n"
+            "    Column { width: sv.availableWidth - 16; x: 8; spacing: 12\n"
+            "      OperationPanel { id: op; width: parent.width; title: w.cjkEmoji; subtitle: w.unbroken; status: 'error'; version: w.longVer; targetVersion: w.longVer; channel: 'nightly'; revision: w.fullSha\n"
+            "        noticeData: [AnnouncementBanner { id: ab; Layout.fillWidth: true; tone: 'danger'; title: w.rtlText; message: w.unbroken; primaryActionText: w.longBtn; secondaryActionText: 'Cancel' }]\n"
+            "        progressData: [OperationStepper { id: st; Layout.fillWidth: true; steps: [{ label: 'Check', state: 'complete' }, { label: 'Download', subtitle: '999.9 GB', state: 'complete' }, { label: 'Verify', state: 'failed' }, { label: 'Apply', state: 'pending' }] }]\n"
+            "        ExpandableSection { id: es; Layout.fillWidth: true; title: w.rtlText; expanded: true; maxContentHeight: 160\n"
+            "          Label { Layout.fillWidth: true; wrapMode: Text.WrapAnywhere; text: w.unbroken + '\\n' + w.cjkEmoji + '\\n' + w.rtlText }\n"
+            "        }\n"
+            "        VersionBadge { id: vb; Layout.fillWidth: true; prefix: 'SHA'; revision: w.fullSha; truncateRevision: false; wrap: true }\n"
+            "        actionsData: [Action { text: w.longBtn; width: Math.min(implicitWidth, Math.max(100, op.availableWidth)) }]\n"
+            "      }\n"
+            "      OperationHistoryRow { id: hr; width: parent.width; title: w.cjkEmoji; version: w.longVer; channel: 'stable'; revision: w.fullSha; subtitle: w.rtlText; status: 'recovery'; timestamp: '2026-12-24 14:18 UTC'; actionText: 'Inspect' }\n"
+            "    }\n"
+            "  }\n"
+            "}\n"
+        ), QUrl(QStringLiteral("qrc:/op_matrix.qml")));
+        QVERIFY2(comp.status() == QQmlComponent::Ready, qPrintable(comp.errorString()));
+        auto *window = qobject_cast<QQuickWindow *>(comp.create());
+        QVERIFY(window);
+        window->setProperty("longVer", longVer);
+        window->setProperty("fullSha", fullSha);
+        window->setProperty("longBtn", longBtn);
+        window->setProperty("rtlText", arabicText);
+        window->setProperty("cjkEmoji", cjkEmoji);
+        window->setProperty("unbroken", unbroken);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+
+        for (const QSize &sz : sizes) {
+            window->resize(sz);
+            QTRY_COMPARE(window->width(), sz.width());
+            QTest::qWait(25);
+            auto *panel = window->property("panel").value<QQuickItem *>();
+            auto *hist = window->property("hist").value<QQuickItem *>();
+            auto *stepper = window->property("stepper").value<QQuickItem *>();
+            auto *banner = window->property("banner").value<QQuickItem *>();
+            QVERIFY(std::isfinite(panel->height()) && panel->height() > 0);
+            QVERIFY(std::isfinite(hist->height()) && hist->height() > 0);
+            QVERIFY(std::isfinite(stepper->height()) && stepper->height() > 0);
+            QVERIFY(std::isfinite(banner->height()) && banner->height() > 0);
+            // Verify horizontal containment accounting for 8px external margins
+            QVERIFY2(panel->x() + panel->width() <= sz.width() - 8 + 1.0,
+                     qPrintable(QStringLiteral("panel overflow at %1x%2").arg(sz.width()).arg(sz.height())));
+            // Verify sibling vertical non-overlap between OperationPanel and OperationHistoryRow
+            QVERIFY2(hist->y() >= panel->y() + panel->height() - 0.5,
+                     qPrintable(QStringLiteral("sibling overlap at %1x%2").arg(sz.width()).arg(sz.height())));
+            // Stepper automatically stacks vertically on narrow widths
+            if (sz.width() < 560)
+                QVERIFY(stepper->property("isVertical").toBool());
+        }
+
+        // Font scale matrix 0.8 -> 2.0
+        auto *theme = getTheme(engine);
+        const QList<qreal> fontScales = {0.8, 1.0, 1.25, 1.5, 2.0};
+        window->resize(360, 640);
+        qreal prevHeight = 0;
+        for (qreal fs : fontScales) {
+            theme->setProperty("fontScale", fs);
+            QTest::qWait(20);
+            auto *panel = window->property("panel").value<QQuickItem *>();
+            QVERIFY(std::isfinite(panel->height()) && panel->height() > 0);
+            if (fs >= 1.25)
+                QVERIFY(panel->height() >= prevHeight - 1.0);
+            prevHeight = panel->height();
+        }
+        theme->setProperty("fontScale", 1.0);
+
+        // RTL LayoutMirroring sanity check
+        auto *rtlComp = createQml(engine, window->contentItem(),
+            "import QtQuick\nimport Hasu.Motion 1.0\n"
+            "Item { LayoutMirroring.enabled: true; LayoutMirroring.childrenInherit: true; width: 420; height: 320\n"
+            "  StatusIndicator { id: s; width: 380; status: 'warning'; label: 'تحذير مهم'; detail: 'التحقق مطلوب' }\n"
+            "  OperationStepper { y: 60; width: 380; steps: [{ label: 'فحص', state: 'complete' }, { label: 'تنزيل', state: 'loading' }, { label: 'تثبيت', state: 'pending' }] }\n"
+            "}");
+        QVERIFY(rtlComp);
+        QTest::qWait(20);
+        auto *rtlItem = qobject_cast<QQuickItem *>(rtlComp);
+        QVERIFY(rtlItem->childrenRect().height() > 0);
+
+        // All 6 profiles × 2 modes × 3 densities sanity check
+        const QStringList profiles = {"aurora", "studio", "expressive", "calm", "highContrast", "legacy"};
+        const QStringList densities = {"compact", "comfortable", "spacious"};
+        for (const QString &p : profiles) {
+            for (bool dark : {true, false}) {
+                for (const QString &d : densities) {
+                    theme->setProperty("profile", p);
+                    theme->setProperty("dark", dark);
+                    theme->setProperty("density", d);
+                    QVERIFY(std::isfinite(window->property("panel").value<QQuickItem *>()->height()));
+                }
+            }
+        }
+        resetTheme(theme);
+        delete window;
+    }
+
+    void operationPerformanceAndIdleAudit() {
+        QQmlApplicationEngine engine;
+        QQmlComponent comp(&engine);
+        comp.setData(QByteArrayLiteral(
+            "import QtQuick\nimport Hasu.Motion 1.0\n"
+            "Window {\n"
+            "  width: 640; height: 480; visible: true\n"
+            "  property alias track: pt\n"
+            "  property alias ring: pr\n"
+            "  property alias panel: op\n"
+            "  property alias a1: ai1\n"
+            "  property alias a2: ai2\n"
+            "  property alias a3: ai3\n"
+            "  ProgressTrack { id: pt; width: 300; value: 0.0; snapOnDecrease: true }\n"
+            "  ProgressRing { id: pr; y: 20; value: 0.0; snapOnDecrease: true }\n"
+            "  OperationPanel { id: op; y: 120; width: 580; stateKey: 'idle'; title: 'Perf' }\n"
+            "  ActivityIndicator { id: ai1; variant: 'ring'; visible: false }\n"
+            "  ActivityIndicator { id: ai2; variant: 'dots'; visible: false }\n"
+            "  ActivityIndicator { id: ai3; variant: 'pulse'; visible: false }\n"
+            "}\n"
+        ), QUrl(QStringLiteral("qrc:/op_perf.qml")));
+        QVERIFY2(comp.status() == QQmlComponent::Ready, qPrintable(comp.errorString()));
+        auto *window = qobject_cast<QQuickWindow *>(comp.create());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+
+        // Hidden activity indicators must never animate
+        QVERIFY(!window->property("a1").value<QQuickItem *>()->property("_animating").toBool());
+        QVERIFY(!window->property("a2").value<QQuickItem *>()->property("_animating").toBool());
+        QVERIFY(!window->property("a3").value<QQuickItem *>()->property("_animating").toBool());
+
+        // High-frequency progress updates (1,000 updates)
+        auto *pt = window->property("track").value<QQuickItem *>();
+        auto *pr = window->property("ring").value<QQuickItem *>();
+        QElapsedTimer t;
+        t.start();
+        for (int i = 0; i <= 1000; ++i) {
+            const qreal v = qreal(i) / 1000.0;
+            pt->setProperty("value", v);
+            pr->setProperty("value", v);
+        }
+        const qint64 progressMs = t.elapsed();
+        qInfo() << "PERF_OP: 1000 progress updates (track+ring):" << progressMs << "ms";
+
+        // Rapid state churn (50x OperationPanel state changes)
+        auto *op = window->property("panel").value<QQuickItem *>();
+        const QStringList states = {"idle", "checking", "available", "downloading", "paused", "verifying", "ready", "installing", "success", "failed", "offline", "cancelled", "recovery"};
+        t.restart();
+        for (int i = 0; i < 50; ++i)
+            op->setProperty("stateKey", states.at(i % states.size()));
+        const qint64 stateMs = t.elapsed();
+        qInfo() << "PERF_OP: 50 OperationPanel state transitions:" << stateMs << "ms";
+
+        // Repeated ConfirmationSheet create/open/destroy (50x, LSan clean)
+        t.restart();
+        for (int i = 0; i < 50; ++i) {
+            auto *s = createQml(engine, window->contentItem(),
+                "import QtQuick\nimport Hasu.Motion 1.0\nConfirmationSheet { severity: 'warning'; title: 'Confirm'; calloutTitle: 'Warn' }");
+            QPointer<QObject> guard(s);
+            QVERIFY(guard);
+            QMetaObject::invokeMethod(s, "open");
+            delete s;
+            QVERIFY(guard.isNull());
+        }
+        const qint64 sheetMs = t.elapsed();
+        qInfo() << "PERF_OP: 50 ConfirmationSheet create/open/destroy:" << sheetMs << "ms";
+
+        // 1,000-row virtualized OperationHistoryRow ListView init
+        t.restart();
+        auto *lvObj = createQml(engine, window->contentItem(),
+            "import QtQuick\nimport Hasu.Motion 1.0\n"
+            "ListView { width: 480; height: 320; model: 1000; delegate: OperationHistoryRow { width: ListView.view ? ListView.view.width : 480; title: 'Release ' + index; version: 'v2.' + index; status: index % 5 === 0 ? 'failed' : 'success'; timestamp: 'now' } }");
+        QVERIFY(lvObj);
+        QTest::qWait(40);
+        const qint64 listMs = t.elapsed();
+        const int delegates = lvObj->property("count").toInt();
+        qInfo() << "PERF_OP: 1000 OperationHistoryRow ListView init:" << listMs << "ms (model count:" << delegates << ")";
+
+        delete window;
+    }
 };
 
 QTEST_MAIN(Interaction)

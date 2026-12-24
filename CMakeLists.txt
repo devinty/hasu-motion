@@ -64,6 +64,15 @@ set(HASU_MOTION_QML_FILES
     MotionPopover
     DragHandle
     DropIndicator
+    ActivityIndicator
+    VersionBadge
+    StatusIndicator
+    ExpandableSection
+    AnnouncementBanner
+    OperationStepper
+    OperationHistoryRow
+    ConfirmationSheet
+    OperationPanel
 )
 
 set_source_files_properties(src/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
@@ -132,6 +141,7 @@ if(PROJECT_IS_TOP_LEVEL)
         gallery/pages/StudioWorkspacePage.qml
         gallery/pages/InsightsPage.qml
         gallery/pages/WorkflowPage.qml
+        gallery/pages/OperationsPage.qml
         gallery/pages/SpringsPage.qml
         gallery/pages/FeedbackPage.qml
         gallery/pages/MorphPage.qml

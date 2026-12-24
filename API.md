@@ -238,6 +238,29 @@ GridLayout {
 
 When toggling `Theme.reducedMotion` dynamically, never overwrite a `Behavior`-driven property with a bare literal (`prop = target`) unless you reassign a `Qt.binding(...)` or stop the animation inside a disabled `Behavior`.
 
+| **Operation & Release Primitives** | 9 new domain-agnostic components (zero network/filesystem/GitHub/Desktop/Kernel dependencies) |
+
+### Operation & Release Workflow Primitives (`feature/update-experience`, 67 total components)
+
+| Type | Contract & Usage |
+| --- | --- |
+| `ActivityIndicator` | Lightweight non-Canvas indeterminate indicator (`variant`: `"ring"` \| `"dots"` \| `"pulse"`, `active`, `tone`, `size`, `strokeWidth`, `accessibleLabel`, `accessibleDescription`). Pure `Item`/`Rectangle` primitives; immediately stops when `!active`, `!visible`, `opacity <= 0.001`, or `!Theme.motionEnabled`. |
+| `VersionBadge` | Structured version/channel/revision identifier badge (`version`, `prefix`, `channel`, `revision`, `truncateRevision`, `revisionLength`, `tone`, `outlined`, `compact`, `monospace`, `wrap`, `accessibleDescription`). Exposes full untruncated SHA in `Accessible.description` when truncated. |
+| `StatusIndicator` | Non-color-only semantic status indicator combining distinct glyph/vector pause bars (or `ActivityIndicator` when busy), semantic tone color, label, and optional detail (`status`: `"idle"` \| `"active"` \| `"loading"` \| `"available"` \| `"paused"` \| `"verifying"` \| `"ready"` \| `"success"` \| `"warning"` \| `"error"` \| `"offline"` \| `"cancelled"` \| `"recovery"` \| `"neutral"`, `tone`, `label`, `detail`, `busy`, `compact`, `pulse`, `showGlyph`, `accessibleLabel`, `accessibleDescription`). |
+| `ExpandableSection` | Accessible disclosure panel for release notes, logs, and diagnostics (`title`, `subtitle`, `badgeText`, `badgeTone`, `expanded`, `springPreset`, `animateOnMount`, `maxContentHeight`, `accessibleDescription`; `default property alias bodyData`). Driven by analytical `SpringDynamics`, supports Enter/Space toggle, scrolls when `maxContentHeight > 0`, and snaps immediately under reduced motion. |
+| `AnnouncementBanner` | Persistent inline banner for announcements, offline notices, warnings, and recovery guidance (`tone`, `title`, `message`, `badgeText`, `iconText`, `primaryActionText`, `secondaryActionText`, `primaryLoading`, `dismissible`, `persistent`, `shown`, `accessibleDescription`; `default property alias extraData`). Signals: `primaryActionClicked()`, `secondaryActionClicked()`, `dismissed()`. |
+| `OperationStepper` | Responsive multi-stage progress stepper (`steps` array of strings or `{ label, subtitle, state, detail }`, `currentIndex`, `orientation`: `"auto"` \| `"horizontal"` \| `"vertical"`, `verticalBreakpoint` (`560`), `compact`, `interactive`, `accessibleLabel`). Signal: `stepActivated(int index)`. Auto-switches horizontal ↔ vertical cleanly with non-color state glyphs. |
+| `OperationHistoryRow` | Lightweight virtualized-list-ready row (`title`, `version`, `channel`, `revision`, `timestamp`, `subtitle`, `status`, `statusLabel`, `actionText`, `selected`, `showDivider`, `expandOnClick`, `expanded`, `stackBreakpoint` (`480`); `default property alias detailsData`). Signals: `clicked()`, `actionClicked()`. Zero shaders, zero timers, zero persistent idle springs per delegate. |
+| `ConfirmationSheet` | Semantic confirmation/warning/recovery dialog extending `MotionDialog` (`severity`, `iconText`, `badgeText`, `calloutTitle`, `calloutMessage`, `detailsText`, `confirmText`, `cancelText`). Signals: `confirmed()`, `cancelled()`. Includes `AnnouncementBanner` callout, selectable monospace details block, Escape cancel, busy guard, and automatic focus restoration. |
+| `OperationPanel` | Composable generic operation card wrapping `Surface` (`stateKey`, `title`, `subtitle`, `status`, `statusLabel`, `statusDetail`, `version`, `targetVersion`, `channel`, `revision`, `accessibleLabel`, `accessibleDescription`; slots: `headerExtraData`, `progressData`, `noticeData`, `actionsData`, `default bodyData`). Animates transitions only when `stateKey` changes; preserves child instances and keyboard focus. |
+
+### Backward-Compatible Extensions (`feature/update-experience`)
+
+- `ProgressTrack`: Added `snapOnDecrease` (`false`) and `accessibleDescription`; gated `SpringDynamics` when `!visible`; added subtle dual-segment indeterminate sweep so indeterminate unmistakably differs from determinate progress.
+- `ProgressRing`: Added `snapOnDecrease` (`false`) and `accessibleDescription`; gated spring/paints when `!visible`; added `Theme.onMotionEnabledChanged` instant snap and subtle secondary tail arc for indeterminate rings.
+- `NavigationRail`: Added compact collapsed indicator dot (top-right corner when `collapsed` and item has `badge`, `dot: true`, or `indicatorTone`) plus enriched `Accessible.name`/`Accessible.description` and `ToolTip.text`.
+- `MotionDialog`: Added automatic focus restoration (`restoreFocusOnClose: true`, `_previousFocusItem`), `accessibleDescription`, dialog `Accessible` metadata on `background`, and tuned transitions (`enter` 220–250 ms `OutCubic`, `exit` 160 ms `InCubic`).
+
 ## Compatibility & Integration Notes
 
 - **CMake**: Consume via `add_subdirectory(...)` and `target_link_libraries(<app> PRIVATE Hasu::Motion Qt6::Quick Qt6::QuickControls2)`. Register statically with `Q_IMPORT_QML_PLUGIN(Hasu_MotionPlugin)`. Verified with a standalone external `add_subdirectory` consumer build.

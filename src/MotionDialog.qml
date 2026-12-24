@@ -15,6 +15,9 @@ Dialog {
     property real minWidth: 300
     property real maxWidth: 560
     property bool scrollable: true
+    property bool restoreFocusOnClose: true
+    property string accessibleDescription: description
+    property Item _previousFocusItem: null
 
     default property alias bodyData: bodyHost.data
 
@@ -26,6 +29,24 @@ Dialog {
     padding: Theme.dialogPadding
     closePolicy: busy ? Popup.NoAutoClose : (Popup.CloseOnEscape | Popup.CloseOnPressOutside)
     anchors.centerIn: Overlay.overlay
+
+    onAboutToShow: {
+        var win = Overlay.overlay ? Overlay.overlay.Window.window : null
+        var active = win ? win.activeFocusItem : null
+        if (active && active !== control && active !== control.contentItem)
+            _previousFocusItem = active
+    }
+
+    onClosed: {
+        if (restoreFocusOnClose && _previousFocusItem) {
+            var target = _previousFocusItem
+            _previousFocusItem = null
+            if (target.visible && target.enabled)
+                target.forceActiveFocus(Qt.OtherFocusReason)
+        } else {
+            _previousFocusItem = null
+        }
+    }
 
     width: {
         var avail = Overlay.overlay ? Math.max(240, Overlay.overlay.width - 32) : 480
@@ -45,16 +66,16 @@ Dialog {
     enter: Transition {
         enabled: Theme.motionEnabled
         ParallelAnimation {
-            NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: Theme.scaledDuration(160); easing.type: Easing.OutCubic }
-            NumberAnimation { property: "scale"; from: 0.94; to: 1.0; duration: Theme.scaledDuration(180); easing.type: Easing.OutBack }
+            NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: Theme.scaledDuration(220); easing.type: Easing.OutCubic }
+            NumberAnimation { property: "scale"; from: 0.95; to: 1.0; duration: Theme.scaledDuration(250); easing.type: Easing.OutCubic }
         }
     }
 
     exit: Transition {
         enabled: Theme.motionEnabled
         ParallelAnimation {
-            NumberAnimation { property: "opacity"; from: 1.0; to: 0.0; duration: Theme.scaledDuration(120); easing.type: Easing.InCubic }
-            NumberAnimation { property: "scale"; from: 1.0; to: 0.96; duration: Theme.scaledDuration(120); easing.type: Easing.InCubic }
+            NumberAnimation { property: "opacity"; from: 1.0; to: 0.0; duration: Theme.scaledDuration(160); easing.type: Easing.InCubic }
+            NumberAnimation { property: "scale"; from: 1.0; to: 0.97; duration: Theme.scaledDuration(160); easing.type: Easing.InCubic }
         }
     }
 
@@ -64,6 +85,9 @@ Dialog {
         elevation: 3
         cornerRadius: Theme.cornerLg
         padding: 0
+        Accessible.role: Accessible.Dialog
+        Accessible.name: control.title
+        Accessible.description: control.accessibleDescription
     }
 
     header: Item {

@@ -25,6 +25,7 @@ ApplicationWindow {
         { id: "studio", group: qsTr("Demos"), icon: "⊞", title: qsTr("Studio App"), subtitle: qsTr("Master-detail workspace"), source: "qrc:/pages/StudioWorkspacePage.qml" },
         { id: "insights", group: qsTr("Demos"), icon: "◔", title: qsTr("Insights"), subtitle: qsTr("Visualization dashboard"), source: "qrc:/pages/InsightsPage.qml" },
         { id: "workflow", group: qsTr("Demos"), icon: "▷", title: qsTr("Workflow"), subtitle: qsTr("Multi-step configuration"), source: "qrc:/pages/WorkflowPage.qml" },
+        { id: "operations", group: qsTr("Demos"), icon: "↻", title: qsTr("Operations"), subtitle: qsTr("Updates, states & history"), badge: "1", badgeTone: "accent", source: "qrc:/pages/OperationsPage.qml" },
         { id: "workspace", group: qsTr("Legacy"), icon: "▦", title: qsTr("Workspace"), subtitle: qsTr("Original console demo"), source: "qrc:/pages/WorkspacePage.qml" },
         { id: "navigation", group: qsTr("Legacy"), icon: "⇄", title: qsTr("Navigation"), subtitle: qsTr("Tabs, theme & settings"), source: "qrc:/pages/NavigationDemoPage.qml" },
         { id: "springs", group: qsTr("Motion"), icon: "∿", title: qsTr("Springs"), subtitle: qsTr("Presets & interruptibility"), source: "qrc:/pages/SpringsPage.qml" },

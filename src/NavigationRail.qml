@@ -109,6 +109,26 @@ Surface {
                             readonly property string itemLabel: navEntry.modelData
                                 ? String(navEntry.modelData.label !== undefined ? navEntry.modelData.label : (navEntry.modelData.title !== undefined ? navEntry.modelData.title : ""))
                                 : ""
+                            readonly property string itemBadge: navEntry.modelData && navEntry.modelData.badge
+                                ? String(navEntry.modelData.badge) : ""
+                            readonly property string itemSubtitle: navEntry.modelData && navEntry.modelData.subtitle
+                                ? String(navEntry.modelData.subtitle) : ""
+                            readonly property bool hasIndicator: itemBadge.length > 0
+                                || Boolean(navEntry.modelData && (navEntry.modelData.dot || navEntry.modelData.indicatorTone))
+                            readonly property string indicatorToneName: navEntry.modelData && navEntry.modelData.indicatorTone
+                                ? String(navEntry.modelData.indicatorTone)
+                                : (navEntry.modelData && navEntry.modelData.badgeTone ? String(navEntry.modelData.badgeTone) : "accent")
+                            readonly property color indicatorColor: {
+                                switch (indicatorToneName) {
+                                case "success": return Theme.success
+                                case "warning": return Theme.warning
+                                case "danger": return Theme.danger
+                                case "info": return Theme.info
+                                case "neutral": return Theme.inkMuted
+                                case "accent":
+                                default: return Theme.accent
+                                }
+                            }
                             Layout.fillWidth: true
                             implicitHeight: Math.max(Theme.rowHeight - 4, 42)
                             leftPadding: root.collapsed ? 4 : 14
@@ -118,7 +138,8 @@ Surface {
                             hoverEnabled: true
                             activeFocusOnTab: true
                             Accessible.role: Accessible.PageTab
-                            Accessible.name: itemLabel
+                            Accessible.name: itemBadge.length > 0 ? qsTr("%1 (%2)").arg(itemLabel).arg(itemBadge) : itemLabel
+                            Accessible.description: itemSubtitle
                             ToolTip.visible: root.collapsed && hovered
                             ToolTip.text: Accessible.name
                             onClicked: root._select(navEntry.index)
@@ -140,6 +161,21 @@ Surface {
                                     anchors.leftMargin: 4
                                     anchors.verticalCenter: parent.verticalCenter
                                     color: Theme.accent
+                                }
+
+                                // Compact indicator dot remains visible when rail is collapsed.
+                                Rectangle {
+                                    visible: root.collapsed && btn.hasIndicator
+                                    width: 9
+                                    height: 9
+                                    radius: 4.5
+                                    anchors.top: parent.top
+                                    anchors.right: parent.right
+                                    anchors.topMargin: 6
+                                    anchors.rightMargin: 6
+                                    color: btn.indicatorColor
+                                    border.width: 1.5
+                                    border.color: navEntry.isCurrent ? Theme.accentSoft : Theme.surfaceNavigation
                                 }
                             }
 

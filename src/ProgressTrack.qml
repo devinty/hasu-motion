@@ -9,7 +9,9 @@ Item {
     property real thickness: 6
     property real cornerRadius: Math.max(0, thickness * 0.5)
     property color trackColor: Theme.outline
+    property bool snapOnDecrease: false
     property string accessibleLabel: ""
+    property string accessibleDescription: ""
 
     readonly property real _safeThickness: isFinite(thickness) ? Math.max(2, thickness) : 6
     readonly property real _safeRadius: isFinite(cornerRadius) ? Math.max(0, cornerRadius) : 0
@@ -33,6 +35,7 @@ Item {
     }
 
     property real _displayValue: clampedValue
+    property real _lastClampedValue: clampedValue
     property real _sweep: -0.35
     readonly property bool _indeterminateRunning: root.indeterminate && root.visible && root.opacity > 0.001
         && root.width > 0 && Theme.motionEnabled
@@ -43,7 +46,8 @@ Item {
     Accessible.role: Accessible.ProgressBar
     Accessible.name: accessibleLabel.length > 0
         ? accessibleLabel
-        : (indeterminate ? qsTr("Loading") : qsTr("%1%").arg(Math.round(clampedValue * 100)))
+        : (indeterminate ? qsTr("In progress") : qsTr("%1%").arg(Math.round(clampedValue * 100)))
+    Accessible.description: accessibleDescription
 
     // Critically damped progress spring prevents overshoot past 0% or 100%.
     SpringDynamics {
@@ -52,7 +56,7 @@ Item {
         target: root.clampedValue
         stiffness: Theme.motionEnabled ? 300 * (0.7 + 0.3 * Theme.effectiveIntensity) : 0
         dampingRatio: 1.0
-        enabled: Theme.motionEnabled && !root.indeterminate
+        enabled: Theme.motionEnabled && root.visible && !root.indeterminate
         onValueChanged: {
             if (!root.indeterminate)
                 root._displayValue = Math.max(0.0, Math.min(1.0, value))
@@ -60,13 +64,23 @@ Item {
     }
 
     onClampedValueChanged: {
-        if (!Theme.motionEnabled || root.indeterminate) {
+        var decreased = clampedValue < _lastClampedValue
+        _lastClampedValue = clampedValue
+        if (!Theme.motionEnabled || !root.visible || root.indeterminate || (root.snapOnDecrease && decreased)) {
+            valueSpring.snap(clampedValue)
+            _displayValue = clampedValue
+        }
+    }
+
+    onVisibleChanged: {
+        if (!visible) {
             valueSpring.snap(clampedValue)
             _displayValue = clampedValue
         }
     }
 
     Component.onCompleted: {
+        _lastClampedValue = clampedValue
         valueSpring.snap(clampedValue)
         _displayValue = clampedValue
     }
@@ -112,11 +126,24 @@ Item {
             color: root.fillColor
         }
 
-        // Indeterminate indicator (calm centered bar when reducedMotion is active)
+        // Indeterminate indicator: dual-segment sweep differs unmistakably from determinate fill
+        // (calm centered segment when reducedMotion is active).
         Rectangle {
             visible: root.indeterminate
             height: parent.height
-            width: Math.min(parent.width, Math.max(parent.height * 2, parent.width * 0.34))
+            width: Math.min(parent.width, Math.max(parent.height * 2, parent.width * 0.16))
+            x: Theme.motionEnabled
+                ? (((root._sweep + 0.58) % 1.35 - 0.35) * parent.width)
+                : ((parent.width - width) * 0.5 - parent.width * 0.22)
+            radius: root._safeRadius
+            color: root.fillColor
+            opacity: Theme.motionEnabled ? 0.38 : 0.30
+        }
+
+        Rectangle {
+            visible: root.indeterminate
+            height: parent.height
+            width: Math.min(parent.width, Math.max(parent.height * 2, parent.width * 0.30))
             x: Theme.motionEnabled
                 ? (root._sweep * parent.width)
                 : ((parent.width - width) * 0.5)

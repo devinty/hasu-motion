@@ -13,19 +13,23 @@ Environment: Debian 13, Qt 6.8.2 (GCC 14.2.0), 12 cores, ~6.8 GiB available RAM,
 | `NavigationHost` x20 retargets | 0.34 ms | Single view, zero dual-Loader |
 | Create/Destroy x50 (`Surface`+`Action`) | 37.23 ms (0.745 ms/op) | Clean destruction |
 | `Theme.dark` toggle x100 | 16.68 ms (166.8 us/toggle) | Theme 2.0 palette lookup |
-| `ListView` 10,000 `SelectableRow` init | **8 ms (15 live delegates)** | Full virtualization |
-| `MotionDialog` create/destroy x100 | 166.29 ms (1.66 ms/op) | Zero leaks (LSan verified) |
-| `FilterChip` create/destroy x100 | 56.91 ms (0.57 ms/op) | Zero leaks (LSan verified) |
+| `ListView` 10,000 `SelectableRow` init | **7 ms (9 live delegates)** | Full virtualization |
+| `MotionDialog` create/destroy x100 | 220.84 ms (2.21 ms/op) | Zero leaks (LSan verified) |
+| `FilterChip` create/destroy x100 | 59.29 ms (0.59 ms/op) | Zero leaks (LSan verified) |
+| 1,000 progress updates (`ProgressTrack` + `ProgressRing`) | **15 ms** | `snapOnDecrease: true` |
+| 50× `OperationPanel` state transitions | **< 1 ms (0 ms)** | Single-tree transition, preserves focus |
+| 50× `ConfirmationSheet` create/open/destroy | **222 ms** (4.44 ms/op) | Zero leaks (LSan verified) |
+| `ListView` 1,000 `OperationHistoryRow` init | **51 ms** | Lightweight virtualized row |
 
 ## Runtime Telemetry (Debug, `offscreen` + `software`, single run)
 
 | Metric | Debug | ASan + UBSan | Notes |
 | --- | --- | --- | --- |
-| Idle CPU (500 ms window) | **3.20 ms** (0.64% of 1 core) | 11.31 ms | `CLOCK_PROCESS_CPUTIME_ID`, settled components |
-| 30× `NavigationHost` transitions | **1 ms** | 1 ms | Single-view retargeting |
-| Mid-flight cancellation (`reducedMotion`) | **1.17 ms** | 1.53 ms | Snaps cleanly to rest |
-| 10,000-row `ListView` jump-scroll | **22 ms (9 live delegates)** | 40 ms (9 live delegates) | `0 → 2500 → 5000 → 7500 → 9999 → 0` |
-| Process RSS (`rss0 → rss1`, delta) | `58,212 → 61,952 KB` (**+3,740 KB**) | `353,312 → 364,020 KB` (+10,708 KB) | One-time QML/model allocation; 0 leaks under LSan |
+| Idle CPU (500 ms window) | **4.74 ms** (0.95% of 1 core) | 16.57 ms | `CLOCK_PROCESS_CPUTIME_ID`, settled components |
+| 30× `NavigationHost` transitions | **0 ms** | 1 ms | Single-view retargeting |
+| Mid-flight cancellation (`reducedMotion`) | **0.70 ms** | 1.96 ms | Snaps cleanly to rest |
+| 10,000-row `ListView` jump-scroll | **18 ms (9 live delegates)** | 248 ms (9 live delegates) | `0 → 2500 → 5000 → 7500 → 9999 → 0` |
+| Process RSS (`rss0 → rss1`, delta) | `64,884 → 66,180 KB` (**+1,296 KB**) | `612,308 → 613,000 KB` (+692 KB) | One-time QML/model allocation; 0 leaks under LSan |
 
 > Note: Offscreen software measurements do not capture real GPU scene-graph rendering, compositor frame pacing, or high-refresh display VSync. Physical OpenGL RHI timings must be collected via [HARDWARE_TESTING.md](HARDWARE_TESTING.md) (`QSG_RENDER_TIMING=1`).
 
