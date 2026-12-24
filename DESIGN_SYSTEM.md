@@ -70,6 +70,20 @@ Always pair color with readable text, dot/border structure, or icon so states re
 | `FocusRing` | Custom interactive items | `target`, `active`, `radius`, `strokeWidth`, `outset` | Must be a child of `target`. Leave padding/margins >= `outset + strokeWidth + 3` inside clipped containers. | Input-transparent; never blocks neighboring controls. |
 | `GestureCard` / `ElasticSheet` | Swipe cards & three-detent bottom sheets | `dismissible`, `dismissThreshold`, `detent`, `scrimEnabled` | `activeFocusOnTab: true` (does not force `focus`). Provide button alternatives for mouse/keyboard. | Left/Right/Up/Down/Escape keys; clamped velocity; disabled body when collapsed. |
 | `LiquidBackdrop` / `AuroraGlow` / `ShimmerEffect` | Restrained surface accents | `intensity`, `speed`, `pulse`, `running`, `cornerRadius` | SDF rounded-corner masked on RHI GPU (`uSize`, `uRadius`). Set `speed: 0.0` for stationary pointer-reactive backdrops. | Pauses automatically when hidden/zero-opacity/zero-intensity; software fallback activates on `GraphicsInfo.Software`. |
+| `OperationPanel` / `OperationStepper` / `StatusIndicator` / `VersionBadge` | Reusable multi-stage operation & release UI | `stateKey`, `status`, `steps`, `version`, `channel`, `revision` | Purely presentational (zero network/filesystem/business logic). Combine with `SegmentedControl` for channel selection and `Action` for retry controls. | Non-color-only glyphs + vector pause bars; responsive horizontal↔vertical stepper; preserves focus across state transitions. |
+| `ExpandableSection` / `AnnouncementBanner` / `ActivityIndicator` / `OperationHistoryRow` / `ConfirmationSheet` | Release notes, persistent alerts, lightweight spinners, history, confirmation | `expanded`, `shown`, `active`, `severity`, `calloutMessage` | Use `bodyData` default alias on `ExpandableSection`/`OperationPanel` (preserves `Pane.contentData`). Use `OperationHistoryRow` in virtualized `ListView`s. | Enter/Space disclosure, Escape cancel + focus restoration after `ConfirmationSheet`, reduced-motion instant settle. |
+
+### Operation & Update Motion Timing Targets
+
+| Interaction | Range | Implemented Mechanism |
+| --- | --- | --- |
+| Hover feedback | 80–140 ms | `Theme.durationFast` (`120 ms`) / `Action` state layer |
+| Press feedback | 70–120 ms | `Action` spring scale + radius |
+| Selection transition | 150–240 ms | `SegmentedControl` / `TabStrip` snappy spring |
+| Panel expansion | 220–340 ms | `ExpandableSection` analytical `SpringDynamics` (`k=340`, `ζ=0.94`) |
+| Status transition | 160–260 ms | `StatusIndicator` color (`200 ms`), `OperationPanel` (`k=380`, `ζ=0.96`) |
+| Dialog entrance | 220–320 ms | `MotionDialog` / `ConfirmationSheet` (`opacity` 220 ms, `scale` 250 ms `OutCubic`) |
+| Dialog exit | 140–220 ms | `MotionDialog` / `ConfirmationSheet` (`160 ms` `InCubic`) |
 
 ## 4. Layout Anti-Patterns to Avoid
 

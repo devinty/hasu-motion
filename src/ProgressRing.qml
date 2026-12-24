@@ -11,7 +11,9 @@ Item {
     property real thickness: 8
     property string tone: "accent" // "accent" | "secondary" | "success" | "warning" | "danger" | "info"
     property color trackColor: Theme.outline
+    property bool snapOnDecrease: false
     property string accessibleLabel: ""
+    property string accessibleDescription: ""
 
     default property alias centerData: centerHost.data
 
@@ -41,16 +43,23 @@ Item {
     }
 
     property real _displayValue: normalizedValue
+    property real _lastNormalizedValue: normalizedValue
     property real _spinAngle: 0
 
     readonly property bool _spinning: root.indeterminate && root.visible && root.opacity > 0.001 && Theme.motionEnabled
+
+    function _requestRingPaint() {
+        if (root.visible && root.width > 0 && root.height > 0)
+            canvas.requestPaint()
+    }
 
     implicitWidth: _safeSize
     implicitHeight: _safeSize
     Accessible.role: Accessible.ProgressBar
     Accessible.name: accessibleLabel.length > 0
         ? accessibleLabel
-        : (indeterminate ? qsTr("Loading") : qsTr("%1%").arg(Math.round(normalizedValue * 100)))
+        : (indeterminate ? qsTr("In progress") : qsTr("%1%").arg(Math.round(normalizedValue * 100)))
+    Accessible.description: accessibleDescription
 
     SpringDynamics {
         id: valSpring
@@ -58,11 +67,11 @@ Item {
         target: root.normalizedValue
         stiffness: Theme.motionEnabled ? 300 : 0
         dampingRatio: 1.0 // zero overshoot
-        enabled: Theme.motionEnabled && !root.indeterminate
+        enabled: Theme.motionEnabled && root.visible && !root.indeterminate
         onValueChanged: {
             if (!root.indeterminate) {
                 root._displayValue = Math.max(0.0, Math.min(1.0, value))
-                canvas.requestPaint()
+                root._requestRingPaint()
             }
         }
     }
@@ -77,25 +86,48 @@ Item {
         running: root._spinning
     }
 
-    on_SpinAngleChanged: canvas.requestPaint()
+    on_SpinAngleChanged: _requestRingPaint()
     onNormalizedValueChanged: {
-        if (!Theme.motionEnabled || root.indeterminate) {
+        var decreased = normalizedValue < _lastNormalizedValue
+        _lastNormalizedValue = normalizedValue
+        if (!Theme.motionEnabled || !root.visible || root.indeterminate || (root.snapOnDecrease && decreased)) {
             valSpring.snap(normalizedValue)
             _displayValue = normalizedValue
-            canvas.requestPaint()
+            _requestRingPaint()
         }
     }
-    onFillColorChanged: canvas.requestPaint()
-    onTrackColorChanged: canvas.requestPaint()
-    onIndeterminateChanged: canvas.requestPaint()
-    on_SafeThicknessChanged: canvas.requestPaint()
-    onWidthChanged: canvas.requestPaint()
-    onHeightChanged: canvas.requestPaint()
+    onVisibleChanged: {
+        if (!visible) {
+            valSpring.snap(normalizedValue)
+            _displayValue = normalizedValue
+        } else {
+            _requestRingPaint()
+        }
+    }
+    onFillColorChanged: _requestRingPaint()
+    onTrackColorChanged: _requestRingPaint()
+    onIndeterminateChanged: _requestRingPaint()
+    on_SafeThicknessChanged: _requestRingPaint()
+    onWidthChanged: _requestRingPaint()
+    onHeightChanged: _requestRingPaint()
+
+    Connections {
+        target: Theme
+        function onMotionEnabledChanged() {
+            if (!Theme.motionEnabled) {
+                valSpring.snap(root.normalizedValue)
+                root._displayValue = root.normalizedValue
+                root._spinAngle = 0
+                root._requestRingPaint()
+            }
+        }
+    }
 
     Component.onCompleted: {
+        _lastNormalizedValue = normalizedValue
         valSpring.snap(normalizedValue)
         _displayValue = normalizedValue
-        canvas.requestPaint()
+        _requestRingPaint()
     }
 
     Canvas {
@@ -129,6 +161,16 @@ Item {
             if (root.indeterminate) {
                 start = root._spinAngle - Math.PI * 0.5
                 end = start + (Theme.motionEnabled ? Math.PI * 0.65 : Math.PI * 0.5)
+            }
+            if (root.indeterminate) {
+                // Opposite subtle tail arc distinguishes indeterminate rings from determinate arcs.
+                ctx.save()
+                ctx.globalAlpha = 0.32
+                ctx.beginPath()
+                ctx.strokeStyle = root.fillColor
+                ctx.arc(cx, cy, r, start + Math.PI, start + Math.PI * 1.28, false)
+                ctx.stroke()
+                ctx.restore()
             }
             if (root.indeterminate || root._displayValue > 0.002) {
                 ctx.beginPath()

@@ -32,6 +32,81 @@ import Hasu.Motion 1.0
 | Insights & metrics | `MetricDisplay` (distinguishes missing vs `0`), `ProgressRing`, `SegmentedRing`, `BarSeries`, `DistributionBar`, `Sparkline` |
 | Settings & preferences | `TogglePill`, `SectionHeader`, `AdaptiveGrid`, `InlineMessage`, `Theme` profiles/density/fontScale |
 | Import / export & status | `AdaptiveSplit`, `ProgressTrack`, `SkeletonPlaceholder`, `MotionDialog`, `InlineMessage`, `NotificationStack` |
+| Automatic updates / operations | `OperationPanel`, `OperationStepper`, `StatusIndicator`, `VersionBadge`, `ExpandableSection`, `AnnouncementBanner`, `ActivityIndicator`, `OperationHistoryRow`, `ConfirmationSheet`, `NavigationRail` (compact dot badge) |
+
+## Desktop Update / Operation Integration Example
+
+Motion contains zero networking, GitHub API, filesystem, or package-manager logic. Bind Desktop's own controller state directly to `Hasu.Motion 1.0` primitives:
+
+```qml
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import Hasu.Motion 1.0
+
+OperationPanel {
+    width: parent.width
+    stateKey: updater.stateName             // e.g. "idle" | "checking" | "available" | "downloading" | ...
+    title: updater.headline
+    subtitle: updater.summary
+    status: updater.visualStatus            // maps to StatusIndicator statuses
+    version: updater.currentVersion
+    targetVersion: updater.candidateVersion
+    channel: updater.channel
+    revision: updater.commitSha
+
+    noticeData: [
+        AnnouncementBanner {
+            Layout.fillWidth: true
+            shown: updater.hasWarningOrError
+            tone: updater.isRecovery ? "warning" : "danger"
+            title: updater.noticeTitle
+            message: updater.noticeMessage
+            primaryActionText: updater.primaryNoticeAction
+            onPrimaryActionClicked: updater.retry()
+        }
+    ]
+
+    progressData: [
+        OperationStepper { Layout.fillWidth: true; steps: updater.stages },
+        ProgressTrack {
+            Layout.fillWidth: true
+            value: updater.progress          // strictly truthful 0.0..1.0
+            indeterminate: updater.isIndeterminate
+            snapOnDecrease: true
+            accessibleLabel: qsTr("Download progress")
+        }
+    ]
+
+    ExpandableSection {
+        Layout.fillWidth: true
+        title: qsTr("Release notes")
+        maxContentHeight: 220
+        Label {
+            Layout.fillWidth: true
+            text: updater.releaseNotesMarkdownPlain
+            wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+        }
+    }
+
+    actionsData: [
+        Action {
+            text: updater.primaryActionLabel
+            variant: updater.isDestructive ? "destructive" : "primary"
+            onClicked: updater.needsConfirmation ? confirmSheet.open() : updater.runPrimary()
+        }
+    ]
+
+    ConfirmationSheet {
+        id: confirmSheet
+        severity: updater.isRecovery ? "danger" : "info"
+        title: updater.confirmTitle
+        calloutMessage: updater.confirmWarning
+        detailsText: updater.commitSha
+        onConfirmed: updater.runPrimary()
+    }
+}
+```
 
 ## Important Layout & Usage Contracts
 
