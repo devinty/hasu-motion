@@ -31,6 +31,7 @@ Exact candidate branch: `feature/update-experience` (branched from verified `71f
 | `git diff --check` | **PASS** | Zero whitespace defects |
 
 ## Not Yet Verified (Honest Status)
+- **Qt 6.9.x – 6.12.x (including NixOS 26.11 Qt 6.12.1)**: Minimum CMake requirement relaxed from `6.8.2 EXACT` to `6.8.2` (`qt_standard_project_setup(REQUIRES 6.8)`), and installed `HasuMotionConfig.cmake` requires `Qt6 6.8.2` (`Quick`, `QuickControls2`). Only **Qt 6.8.2** is installed and verified here; newer Qt 6 releases (especially Qt 6.10+ `Qt6::QmlPrivate` package splitting for installed exports) remain unverified.
 - **OpenGL RHI on physical AMD Radeon Renoir / Wayland / Hyprland**: GPU shader path was confirmed on `672f65e`; full visual re-check of `feature/next-gen-motion` via [HARDWARE_TESTING.md](HARDWARE_TESTING.md) is pending.
 - **Vulkan / Metal / Direct3D 11 RHI**: Offline `.qsb` shader compilation verified only; runtime hardware testing unverified.
 - **Native assistive technologies (Orca / VoiceOver / Narrator)**: Qt `Accessible` roles, names, states, and keyboard traversal are verified; live screen-reader testing has not been performed.

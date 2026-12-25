@@ -1,6 +1,6 @@
 # Motion public contract
 
-Module `Hasu.Motion 1.0`, release `0.2.0-alpha.1` (stabilization candidate; proposed next tag `0.2.0-rc.1`). Link `Hasu::Motion` and use `Q_IMPORT_QML_PLUGIN(Hasu_MotionPlugin)` with Qt 6.8.2 (`Quick`, `QuickControls2`, `ShaderTools`) and the static Motion plugin.
+Module `Hasu.Motion 1.0`, release `0.2.0-alpha.1` (stabilization candidate; proposed next tag `0.2.0-rc.1`). Link `Hasu::Motion` and use `Q_IMPORT_QML_PLUGIN(Hasu_MotionPlugin)` with Qt 6.8.2+ (`Quick`, `QuickControls2`, `ShaderTools` to build; verified on Qt 6.8.2) and the static Motion plugin.
 
 All `0.1.0-alpha.1` and `0.2.0-alpha.1` APIs, property names, defaults, and theme color values remain 100% backward compatible. Phase 1 ("Radical Expressive") adds physics dynamics, interruptible transitions, shared-element transitions, fluid container transforms, expressive feedback controls, kinetic typography, reusable GLSL shaders with software fallbacks, and gesture-driven components.
 
@@ -264,7 +264,7 @@ When toggling `Theme.reducedMotion` dynamically, never overwrite a `Behavior`-dr
 ## Compatibility & Integration Notes
 
 - **CMake**: Consume via `add_subdirectory(...)` and `target_link_libraries(<app> PRIVATE Hasu::Motion Qt6::Quick Qt6::QuickControls2)`. Register statically with `Q_IMPORT_QML_PLUGIN(Hasu_MotionPlugin)`. Verified with a standalone external `add_subdirectory` consumer build.
-- **Qt version**: Pinned to `Qt6 6.8.2 EXACT` with `Quick`, `QuickControls2`, and `ShaderTools` (matching CI and Desktop).
+- **Qt version**: Minimum `Qt6 6.8.2` (no `EXACT` pin) with `Quick`, `QuickControls2`, and `ShaderTools` when building (`Quick` and `QuickControls2` for installed-package consumers), paired with `qt_standard_project_setup(REQUIRES 6.8)`. **Verified on Qt 6.8.2 only**; newer Qt 6 releases (e.g. Qt 6.9–6.12.1) have not yet been tested and are not claimed compatible until validated.
 - **Theme ownership**: Tokens update reactively (`Theme.dark` color updates are synchronous). Consumers own persistent user preferences and OS reduced-motion mapping.
 - **Private resources**: Resource URLs for shaders (`/hasu/motion/*.qsb`) and SVG (`/hasu/motion/mark.svg`) are private.
 - **Rounded clipping (SDF shaders & fallback caveat)**: `LiquidBackdrop` (`aurora.frag.qsb`) and `ShimmerEffect` (`sheen.frag.qsb`) apply exact anti-aliased SDF rounded-rectangle masking inside the fragment shader using `uSize` and `uRadius` for crisp rounded corners on OpenGL 4.6 (GLSL 150), Vulkan (SPIR-V 100), D3D11 (HLSL 50), and Metal (MSL 12) with zero extra render passes. `glow.frag.qsb` fades smoothly to `0.0` at the quad boundary (`distance = 0.5`). On `QT_QUICK_BACKEND=software`, `Rectangle { clip: true }` still clips to an axis-aligned bounding box for software fallback layers and `InkHalo`. Visual confirmation on physical GPU hardware remains required before final stable release.
