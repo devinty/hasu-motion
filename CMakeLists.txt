@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.24)
 project(HasuMotion VERSION 0.2.0 LANGUAGES CXX)
 include(VERSION.cmake)
 include(CTest)
-find_package(Qt6 6.8.2 EXACT REQUIRED COMPONENTS Quick QuickControls2 ShaderTools)
+find_package(Qt6 6.8.2 REQUIRED COMPONENTS Quick QuickControls2 ShaderTools)
 qt_standard_project_setup(REQUIRES 6.8)
 
 set(HASU_MOTION_QML_FILES
@@ -73,6 +73,16 @@ set(HASU_MOTION_QML_FILES
     OperationHistoryRow
     ConfirmationSheet
     OperationPanel
+    ProceduralInstancing
+    PbrMaterial
+    FrostedGlass
+    MeshGradient
+    NoiseField
+    PlanarReflection
+    GpuParticles
+    HdrBloom
+    MotionBlur
+    ColorGrading
 )
 
 set_source_files_properties(src/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
@@ -87,7 +97,7 @@ qt_add_qml_module(hasu_motion URI Hasu.Motion VERSION 1.0
     OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/Hasu/Motion"
     QML_FILES ${HASU_MOTION_QML_PATHS})
 qt_add_shaders(hasu_motion motion_shaders PREFIX "/hasu/motion" BASE "${CMAKE_CURRENT_SOURCE_DIR}/assets"
-    FILES assets/glow.frag assets/aurora.frag assets/sheen.frag)
+    FILES assets/glow.frag assets/aurora.frag assets/sheen.frag assets/pbr.frag assets/glass.frag assets/mesh.frag assets/noise.frag assets/reflection.frag assets/particles.frag assets/bloom.frag assets/motionblur.frag assets/colorgrade.frag)
 qt_add_resources(hasu_motion motion_assets PREFIX "/hasu/motion" BASE assets FILES assets/mark.svg)
 add_library(Hasu::Motion ALIAS hasu_motionplugin)
 
@@ -96,9 +106,12 @@ if(HASU_MOTION_INSTALL)
     include(GNUInstallDirs)
     include(CMakePackageConfigHelpers)
     set(_hasu_export_targets hasu_motion hasu_motionplugin)
-    foreach(_aux hasu_motionplugin_init hasu_motion_resources_1 hasu_motion_resources_2 hasu_motion_resources_3 hasu_motion_resources_4)
-        if(TARGET ${_aux})
-            list(APPEND _hasu_export_targets ${_aux})
+    if(TARGET hasu_motionplugin_init)
+        list(APPEND _hasu_export_targets hasu_motionplugin_init)
+    endif()
+    foreach(_idx RANGE 1 16)
+        if(TARGET hasu_motion_resources_${_idx})
+            list(APPEND _hasu_export_targets hasu_motion_resources_${_idx})
         endif()
     endforeach()
     install(TARGETS ${_hasu_export_targets}
@@ -148,6 +161,8 @@ if(PROJECT_IS_TOP_LEVEL)
         gallery/pages/ChoreographyPage.qml
         gallery/pages/TypographyPage.qml
         gallery/pages/ShadersPage.qml
+        gallery/pages/InstancingPage.qml
+        gallery/pages/MaterialsPage.qml
         gallery/pages/GesturesPage.qml
         gallery/pages/LayoutsPage.qml
         gallery/pages/WorkspacePage.qml
@@ -160,7 +175,7 @@ if(PROJECT_IS_TOP_LEVEL)
         target_compile_options(hasu-gallery PRIVATE -Wall -Wextra -Wpedantic)
     endif()
     if(BUILD_TESTING)
-        find_package(Qt6 6.8.2 EXACT REQUIRED COMPONENTS Test)
+        find_package(Qt6 6.8.2 REQUIRED COMPONENTS Test)
         qt_add_executable(motion_interaction tests/interaction.cpp)
         set_target_properties(motion_interaction PROPERTIES QT_QML_MODULE_NO_IMPORT_SCAN TRUE)
         qt_add_resources(motion_interaction interaction PREFIX "/" BASE tests FILES

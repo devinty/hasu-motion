@@ -34,6 +34,8 @@ ApplicationWindow {
         { id: "choreography", group: qsTr("Motion"), icon: "▤", title: qsTr("Choreography"), subtitle: qsTr("Reveal & StaggerGroup"), source: "qrc:/pages/ChoreographyPage.qml" },
         { id: "typography", group: qsTr("Rendering"), icon: "Aa", title: qsTr("Typography"), subtitle: qsTr("ExpressiveText & bidi"), source: "qrc:/pages/TypographyPage.qml" },
         { id: "shaders", group: qsTr("Rendering"), icon: "✦", title: qsTr("Shaders"), subtitle: qsTr("GLSL & software fallback"), source: "qrc:/pages/ShadersPage.qml" },
+        { id: "instancing", group: qsTr("Rendering"), icon: "⋮", title: qsTr("Instancing"), subtitle: qsTr("Procedural scatter & delegates"), source: "qrc:/pages/InstancingPage.qml" },
+        { id: "materials", group: qsTr("Rendering"), icon: "◐", title: qsTr("PBR Materials"), subtitle: qsTr("Cook-Torrance GGX & presets"), source: "qrc:/pages/MaterialsPage.qml" },
         { id: "gestures", group: qsTr("Interaction"), icon: "⇆", title: qsTr("Gestures"), subtitle: qsTr("GestureCard & ElasticSheet"), source: "qrc:/pages/GesturesPage.qml" },
         { id: "layouts", group: qsTr("Interaction"), icon: "◫", title: qsTr("Layouts"), subtitle: qsTr("Adaptive unequal Surfaces"), source: "qrc:/pages/LayoutsPage.qml" }
     ]

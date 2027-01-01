@@ -3,7 +3,7 @@
 ## CMake Integration
 
 ```cmake
-find_package(Qt6 6.8.2 EXACT REQUIRED COMPONENTS Quick QuickControls2 ShaderTools)
+find_package(Qt6 6.8.2 REQUIRED COMPONENTS Quick QuickControls2 ShaderTools)
 qt_standard_project_setup(REQUIRES 6.8)
 add_subdirectory(external/hasu-motion hasu-motion)
 target_link_libraries(my_app PRIVATE Hasu::Motion Qt6::Quick Qt6::QuickControls2)

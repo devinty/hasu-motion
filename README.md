@@ -1,13 +1,13 @@
 # Hasu Motion
 
-A reusable, domain-agnostic Qt Quick design system and motion library (**`Hasu.Motion 1.0`**, **67 public QML components**, **17 interactive gallery pages**, **3 GLSL shaders**) built for **Qt 6.8.2**.
+A reusable, domain-agnostic Qt Quick design system and motion library (**`Hasu.Motion 1.0`**, **67 public QML components**, **17 interactive gallery pages**, **3 GLSL shaders**) requiring **Qt 6.8.2+** (verified on **Qt 6.8.2**).
 
 Hasu Motion pairs **Aurora**, **Studio**, and **Radical Expressive** visual language with frame-rate-independent analytical physics springs, adaptive layouts, accessible non-color-only status primitives, virtualized-list performance, and automatic software-rendering fallbacks.
 
 - **Module URI:** `Hasu.Motion 1.0`
 - **CMake Target:** `Hasu::Motion` (static plugin `Hasu_MotionPlugin`)
 - **Release:** `0.2.0-alpha.1` (project version `0.2.0`)
-- **Qt Requirement:** `Qt6 6.8.2 EXACT` (`Quick`, `QuickControls2`, `ShaderTools`)
+- **Qt Requirement:** `Qt6 >= 6.8.2` (`Quick`, `QuickControls2`, `ShaderTools` to build; `Quick`, `QuickControls2` for installed-package consumers) — verified on **Qt 6.8.2** only
 - **License:** [MIT](LICENSE)
 
 ---
@@ -55,7 +55,7 @@ For exact properties, signals, defaults, and layout sizing rules, see [API.md](A
 - CMake `>= 3.24`
 - Ninja (recommended) or another CMake generator
 - C++17+ compiler (tested with GCC 14.2.0)
-- **Qt 6.8.2** with `Quick`, `QuickControls2`, `ShaderTools`, and `Test` (for running CTest)
+- **Qt >= 6.8.2** with `Quick`, `QuickControls2`, `ShaderTools`, and `Test` (for running CTest). Verified on **Qt 6.8.2**; newer Qt 6 releases (including Qt 6.12.1) are unverified.
 
 ### Build & Test
 
@@ -111,7 +111,7 @@ Useful CLI flags:
 ### Option A: `add_subdirectory`
 
 ```cmake
-find_package(Qt6 6.8.2 EXACT REQUIRED COMPONENTS Quick QuickControls2 ShaderTools)
+find_package(Qt6 6.8.2 REQUIRED COMPONENTS Quick QuickControls2 ShaderTools)
 qt_standard_project_setup(REQUIRES 6.8)
 
 add_subdirectory(external/hasu-motion hasu-motion)
@@ -128,7 +128,7 @@ cmake --install build-install
 ```
 
 ```cmake
-find_package(Qt6 6.8.2 EXACT REQUIRED COMPONENTS Quick QuickControls2 ShaderTools)
+find_package(Qt6 6.8.2 REQUIRED COMPONENTS Quick QuickControls2)
 find_package(HasuMotion REQUIRED)
 target_link_libraries(my_app PRIVATE Hasu::Motion Qt6::Quick Qt6::QuickControls2)
 ```
@@ -159,6 +159,14 @@ Automated tests run headless under `QT_QPA_PLATFORM=offscreen` and `QT_QUICK_BAC
 - **Sanitizers:** ASan + UBSan (**60/60**), targeted LeakSanitizer (**11/11**, zero leaks)
 - **Consumers:** Both external `add_subdirectory` and standalone installed-package builds verified
 - **Visual & geometry audit:** 24 gallery screenshots with zero QML/layout-recursion warnings
+
+### Qt Version Status
+
+| Status | Versions | Notes |
+| --- | --- | --- |
+| **Minimum Configured** | `Qt >= 6.8.2` | `find_package(Qt6 6.8.2 REQUIRED ...)` with `qt_standard_project_setup(REQUIRES 6.8)` (policies `QTP0001`/`QTP0003`/`QTP0004`/`QTP0005`). |
+| **Verified** | **Qt 6.8.2** | Debian 13 (Trixie), GCC 14.2.0, `QT_QPA_PLATFORM=offscreen`, `QT_QUICK_BACKEND=software`. |
+| **Not Yet Verified** | Qt 6.9.x – 6.12.x (incl. 6.12.1) | Not installed in this environment. Must be built and tested before claiming compatibility (including `Qt6::QmlPrivate` package discovery in Qt 6.10+ for installed CMake exports). |
 
 Offscreen software testing does **not** substitute for real GPU testing. Live `.qsb` shader visuals, VSync frame pacing (`QSG_RENDER_TIMING=1`), fractional high-DPI scaling, native screen readers (Orca / VoiceOver / Narrator), and touch/trackpad flick feel require physical hardware — see [HARDWARE_TESTING.md](HARDWARE_TESTING.md) and [VERIFICATION.md](VERIFICATION.md).
 
