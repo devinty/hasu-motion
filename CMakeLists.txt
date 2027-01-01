@@ -73,6 +73,16 @@ set(HASU_MOTION_QML_FILES
     OperationHistoryRow
     ConfirmationSheet
     OperationPanel
+    ProceduralInstancing
+    PbrMaterial
+    FrostedGlass
+    MeshGradient
+    NoiseField
+    PlanarReflection
+    GpuParticles
+    HdrBloom
+    MotionBlur
+    ColorGrading
 )
 
 set_source_files_properties(src/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
@@ -87,7 +97,7 @@ qt_add_qml_module(hasu_motion URI Hasu.Motion VERSION 1.0
     OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/Hasu/Motion"
     QML_FILES ${HASU_MOTION_QML_PATHS})
 qt_add_shaders(hasu_motion motion_shaders PREFIX "/hasu/motion" BASE "${CMAKE_CURRENT_SOURCE_DIR}/assets"
-    FILES assets/glow.frag assets/aurora.frag assets/sheen.frag)
+    FILES assets/glow.frag assets/aurora.frag assets/sheen.frag assets/pbr.frag assets/glass.frag assets/mesh.frag assets/noise.frag assets/reflection.frag assets/particles.frag assets/bloom.frag assets/motionblur.frag assets/colorgrade.frag)
 qt_add_resources(hasu_motion motion_assets PREFIX "/hasu/motion" BASE assets FILES assets/mark.svg)
 add_library(Hasu::Motion ALIAS hasu_motionplugin)
 
@@ -151,6 +161,8 @@ if(PROJECT_IS_TOP_LEVEL)
         gallery/pages/ChoreographyPage.qml
         gallery/pages/TypographyPage.qml
         gallery/pages/ShadersPage.qml
+        gallery/pages/InstancingPage.qml
+        gallery/pages/MaterialsPage.qml
         gallery/pages/GesturesPage.qml
         gallery/pages/LayoutsPage.qml
         gallery/pages/WorkspacePage.qml

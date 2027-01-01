@@ -3716,6 +3716,1562 @@ private slots:
 
         delete window;
     }
+
+    void proceduralInstancingDeterminismAndPatterns() {
+        QQmlApplicationEngine engine;
+        QQmlComponent comp(&engine);
+        comp.setData(QByteArrayLiteral(
+            "import QtQuick\nimport Hasu.Motion 1.0\n"
+            "Window {\n"
+            "  width: 640; height: 480; visible: true\n"
+            "  property alias a: f1\n"
+            "  property alias b: f2\n"
+            "  ProceduralInstancing { id: f1; width: 320; height: 220; count: 32; seed: 4242; pattern: 'grid'; animation: 'none' }\n"
+            "  ProceduralInstancing { id: f2; width: 320; height: 220; count: 32; seed: 4242; pattern: 'grid'; animation: 'none' }\n"
+            "}\n"
+        ), QUrl(QStringLiteral("qrc:/proc_inst_det.qml")));
+        QVERIFY2(comp.status() == QQmlComponent::Ready, qPrintable(comp.errorString()));
+        auto *window = qobject_cast<QQuickWindow *>(comp.create());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+
+        auto *a = window->property("a").value<QQuickItem *>();
+        auto *b = window->property("b").value<QQuickItem *>();
+        QVERIFY(a && b);
+
+        // Same seed + params -> bit-identical deterministic instances
+        const QVariantList instA = a->property("instances").toList();
+        const QVariantList instB = b->property("instances").toList();
+        QCOMPARE(instA.size(), 32);
+        QCOMPARE(instB.size(), 32);
+        for (int i = 0; i < instA.size(); ++i) {
+            const QVariantMap ma = instA.at(i).toMap();
+            const QVariantMap mb = instB.at(i).toMap();
+            QCOMPARE(ma.value(QStringLiteral("baseX")).toReal(), mb.value(QStringLiteral("baseX")).toReal());
+            QCOMPARE(ma.value(QStringLiteral("baseY")).toReal(), mb.value(QStringLiteral("baseY")).toReal());
+            QCOMPARE(ma.value(QStringLiteral("size")).toReal(), mb.value(QStringLiteral("size")).toReal());
+            QCOMPARE(ma.value(QStringLiteral("phase")).toReal(), mb.value(QStringLiteral("phase")).toReal());
+        }
+
+        // Different seed produces different scatter positions
+        a->setProperty("pattern", QStringLiteral("scatter"));
+        b->setProperty("pattern", QStringLiteral("scatter"));
+        QVERIFY(QMetaObject::invokeMethod(b, "reseed", Q_ARG(QVariant, QVariant())));
+        QVERIFY(a->property("seed").toInt() != b->property("seed").toInt());
+        bool anyDifferent = false;
+        const QVariantList scatterA = a->property("instances").toList();
+        const QVariantList scatterB = b->property("instances").toList();
+        for (int i = 0; i < scatterA.size(); ++i) {
+            if (scatterA.at(i).toMap().value(QStringLiteral("baseX")).toReal()
+                != scatterB.at(i).toMap().value(QStringLiteral("baseX")).toReal()) {
+                anyDifferent = true;
+                break;
+            }
+        }
+        QVERIFY(anyDifferent);
+
+        // Explicit reseed(int) sets exact seed
+        QMetaObject::invokeMethod(b, "reseed", Q_ARG(QVariant, QVariant(4242)));
+        QCOMPARE(b->property("seed").toInt(), 4242);
+
+        // All 5 patterns produce finite bounded coordinates
+        const QStringList patterns = {
+            QStringLiteral("grid"),
+            QStringLiteral("radial"),
+            QStringLiteral("spiral"),
+            QStringLiteral("wave"),
+            QStringLiteral("scatter")
+        };
+        for (const QString &pat : patterns) {
+            a->setProperty("pattern", pat);
+            a->setProperty("jitter", pat == QStringLiteral("grid") ? 0.25 : 0.0);
+            const QVariantList arr = a->property("instances").toList();
+            QCOMPARE(arr.size(), 32);
+            for (const QVariant &entry : arr) {
+                const QVariantMap m = entry.toMap();
+                const qreal x = m.value(QStringLiteral("baseX")).toReal();
+                const qreal y = m.value(QStringLiteral("baseY")).toReal();
+                const qreal sz = m.value(QStringLiteral("size")).toReal();
+                const qreal op = m.value(QStringLiteral("opacity")).toReal();
+                QVERIFY(std::isfinite(x) && x >= 0.0 && x <= 320.0);
+                QVERIFY(std::isfinite(y) && y >= 0.0 && y <= 220.0);
+                QVERIFY(std::isfinite(sz) && sz >= 1.0);
+                QVERIFY(std::isfinite(op) && op >= 0.0 && op <= 1.0);
+            }
+        }
+
+        // Explicit columns and staggered grid rows
+        a->setProperty("pattern", QStringLiteral("grid"));
+        a->setProperty("jitter", 0.0);
+        a->setProperty("columns", 4);
+        a->setProperty("staggerRows", true);
+        const QVariantList staggered = a->property("instances").toList();
+        QCOMPARE(staggered.at(0).toMap().value(QStringLiteral("row")).toInt(), 0);
+        QCOMPARE(staggered.at(4).toMap().value(QStringLiteral("row")).toInt(), 1);
+        QVERIFY(staggered.at(4).toMap().value(QStringLiteral("baseX")).toReal()
+            != staggered.at(0).toMap().value(QStringLiteral("baseX")).toReal());
+
+        delete window;
+    }
+
+    void proceduralInstancingGuardsAndIdle() {
+        QQmlApplicationEngine engine;
+        QQmlComponent comp(&engine);
+        comp.setData(QByteArrayLiteral(
+            "import QtQuick\nimport Hasu.Motion 1.0\n"
+            "Window {\n"
+            "  width: 640; height: 480; visible: true\n"
+            "  property alias f: field\n"
+            "  ProceduralInstancing { id: field; width: 320; height: 200; count: 24; seed: 99; animation: 'float'; amplitude: 14; speed: 2.0 }\n"
+            "}\n"
+        ), QUrl(QStringLiteral("qrc:/proc_inst_guard.qml")));
+        QVERIFY2(comp.status() == QQmlComponent::Ready, qPrintable(comp.errorString()));
+        auto *window = qobject_cast<QQuickWindow *>(comp.create());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+
+        auto *theme = getTheme(engine);
+        auto *f = window->property("f").value<QQuickItem *>();
+        QVERIFY(theme && f);
+
+        // Motion runs when visible and enabled
+        QVERIFY(f->property("animating").toBool());
+        const qreal t0 = f->property("time").toReal();
+        QTRY_VERIFY(f->property("time").toReal() > t0 + 0.02);
+
+        // Each animation mode produces valid finite sampled state
+        for (const QString &anim : {QStringLiteral("float"), QStringLiteral("pulse"), QStringLiteral("orbit"), QStringLiteral("wave")}) {
+            f->setProperty("animation", anim);
+            QVariant sampled;
+            QVERIFY(QMetaObject::invokeMethod(f, "sampleInstance", Q_RETURN_ARG(QVariant, sampled), Q_ARG(QVariant, QVariant(0))));
+            const QVariantMap m = sampled.toMap();
+            QVERIFY(std::isfinite(m.value(QStringLiteral("x")).toReal()));
+            QVERIFY(std::isfinite(m.value(QStringLiteral("y")).toReal()));
+            QVERIFY(std::isfinite(m.value(QStringLiteral("scale")).toReal()));
+            QVERIFY(std::isfinite(m.value(QStringLiteral("opacity")).toReal()));
+        }
+
+        // Idle-off gating checks
+        f->setProperty("paused", true);
+        QVERIFY(!f->property("animating").toBool());
+        f->setProperty("paused", false);
+        QVERIFY(f->property("animating").toBool());
+
+        f->setProperty("visible", false);
+        QVERIFY(!f->property("animating").toBool());
+        f->setProperty("visible", true);
+
+        f->setProperty("opacity", 0.0);
+        QVERIFY(!f->property("animating").toBool());
+        f->setProperty("opacity", 1.0);
+
+        f->setProperty("speed", 0.0);
+        QVERIFY(!f->property("animating").toBool());
+        f->setProperty("speed", 1.5);
+
+        f->setProperty("animation", QStringLiteral("none"));
+        QVERIFY(!f->property("animating").toBool());
+        f->setProperty("animation", QStringLiteral("float"));
+
+        // Reduced motion snaps time to 0 and returns exact rest coordinates
+        theme->setProperty("reducedMotion", true);
+        QVERIFY(!f->property("animating").toBool());
+        QCOMPARE(f->property("time").toReal(), qreal(0));
+        QVariant restSample;
+        QVERIFY(QMetaObject::invokeMethod(f, "sampleInstance", Q_RETURN_ARG(QVariant, restSample), Q_ARG(QVariant, QVariant(0))));
+        const QVariantMap rm = restSample.toMap();
+        QCOMPARE(rm.value(QStringLiteral("x")).toReal(), rm.value(QStringLiteral("baseX")).toReal());
+        QCOMPARE(rm.value(QStringLiteral("y")).toReal(), rm.value(QStringLiteral("baseY")).toReal());
+        resetTheme(theme);
+
+        // NaN/Infinity/extreme clamping guards
+        const double nan = std::numeric_limits<double>::quiet_NaN();
+        const double inf = std::numeric_limits<double>::infinity();
+        f->setProperty("count", -5);
+        QCOMPARE(f->property("safeCount").toInt(), 0);
+        QVERIFY(!f->property("animating").toBool());
+        f->setProperty("count", 99999);
+        QCOMPARE(f->property("safeCount").toInt(), 512);
+        f->setProperty("amplitude", nan);
+        f->setProperty("speed", inf);
+        f->setProperty("jitter", nan);
+        f->setProperty("baseSize", -10.0);
+        f->setProperty("sizeVariance", 5.0);
+        f->setProperty("minOpacity", -1.0);
+        f->setProperty("maxOpacity", 9.0);
+        f->setProperty("pointerRadius", 0.0);
+        f->setProperty("pointerStrength", nan);
+        f->setProperty("padding", -20.0);
+        QVariant clamped;
+        QVERIFY(QMetaObject::invokeMethod(f, "sampleInstance", Q_RETURN_ARG(QVariant, clamped), Q_ARG(QVariant, QVariant(0))));
+        const QVariantMap cm = clamped.toMap();
+        QVERIFY(std::isfinite(cm.value(QStringLiteral("x")).toReal()));
+        QVERIFY(std::isfinite(cm.value(QStringLiteral("y")).toReal()));
+        QVERIFY(std::isfinite(cm.value(QStringLiteral("size")).toReal()));
+        QVERIFY(std::isfinite(cm.value(QStringLiteral("opacity")).toReal()));
+
+        // Out-of-bounds sample returns null/invalid
+        QVariant badSample;
+        QVERIFY(QMetaObject::invokeMethod(f, "sampleInstance", Q_RETURN_ARG(QVariant, badSample), Q_ARG(QVariant, QVariant(-1))));
+        QVERIFY(badSample.isNull() || !badSample.isValid());
+
+        delete window;
+    }
+
+    void proceduralInstancingPointerAndDelegates() {
+        QQmlApplicationEngine engine;
+        QQmlComponent comp(&engine);
+        comp.setData(QByteArrayLiteral(
+            "import QtQuick\nimport Hasu.Motion 1.0\n"
+            "Window {\n"
+            "  width: 480; height: 320; visible: true\n"
+            "  property alias f: field\n"
+            "  property int createdDelegates: 0\n"
+            "  Component {\n"
+            "    id: customDel\n"
+            "    Rectangle {\n"
+            "      objectName: 'instDelegate'\n"
+            "      required property var modelData\n"
+            "      readonly property var live: field.sampleInstance(modelData.index)\n"
+            "      x: live ? live.x - width * 0.5 : 0\n"
+            "      y: live ? live.y - height * 0.5 : 0\n"
+            "      width: live ? live.size : 8\n"
+            "      height: width\n"
+            "      color: live ? live.color : Theme.accent\n"
+            "      Component.onCompleted: createdDelegates += 1\n"
+            "    }\n"
+            "  }\n"
+            "  ProceduralInstancing {\n"
+            "    id: field\n"
+            "    width: 300; height: 200\n"
+            "    count: 12; seed: 7\n"
+            "    pattern: 'grid'; animation: 'none'\n"
+            "    interactive: true; pointerMode: 'repel'\n"
+            "    pointerRadius: 120; pointerStrength: 36\n"
+            "    delegate: customDel\n"
+            "  }\n"
+            "}\n"
+        ), QUrl(QStringLiteral("qrc:/proc_inst_del.qml")));
+        QVERIFY2(comp.status() == QQmlComponent::Ready, qPrintable(comp.errorString()));
+        auto *window = qobject_cast<QQuickWindow *>(comp.create());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+
+        auto *theme = getTheme(engine);
+        auto *f = window->property("f").value<QQuickItem *>();
+        QVERIFY(theme && f);
+
+        // Custom delegate mode creates exact instance count
+        QVERIFY(f->property("usingDelegate").toBool());
+        QTRY_COMPARE(window->property("createdDelegates").toInt(), 12);
+
+        // Zero delegate churn while animation runs across frames
+        const int initialCreated = window->property("createdDelegates").toInt();
+        f->setProperty("animation", QStringLiteral("orbit"));
+        const qreal t0 = f->property("time").toReal();
+        QTRY_VERIFY(f->property("time").toReal() > t0 + 0.04);
+        QCOMPARE(window->property("createdDelegates").toInt(), initialCreated);
+
+        // Pointer repel vs attract direction check via real hover event on interior instance 6
+        f->setProperty("animation", QStringLiteral("none"));
+        QMetaObject::invokeMethod(f, "reset");
+        QCOMPARE(f->property("_pointerInfluence").toReal(), qreal(0.0));
+        QVariant rest;
+        QVERIFY(QMetaObject::invokeMethod(f, "sampleInstance", Q_RETURN_ARG(QVariant, rest), Q_ARG(QVariant, QVariant(6))));
+        const qreal bx = rest.toMap().value(QStringLiteral("baseX")).toReal();
+        const qreal by = rest.toMap().value(QStringLiteral("baseY")).toReal();
+        // Move real pointer slightly to the right of instance 6
+        QTest::mouseMove(window, QPoint(qRound(bx + 20.0), qRound(by)));
+        QTRY_VERIFY(f->property("pointerActive").toBool());
+        QTRY_VERIFY(f->property("_pointerInfluence").toReal() > 0.25);
+        QVariant repelled;
+        QVERIFY(QMetaObject::invokeMethod(f, "sampleInstance", Q_RETURN_ARG(QVariant, repelled), Q_ARG(QVariant, QVariant(6))));
+        const qreal rx = repelled.toMap().value(QStringLiteral("x")).toReal();
+        QVERIFY2(rx < bx, qPrintable(QStringLiteral("rx=%1 bx=%2 ptrX=%3 inf=%4")
+            .arg(rx).arg(bx).arg(f->property("_pointerX").toReal()).arg(f->property("_pointerInfluence").toReal())));
+
+        f->setProperty("pointerMode", QStringLiteral("attract"));
+        QVariant attracted;
+        QVERIFY(QMetaObject::invokeMethod(f, "sampleInstance", Q_RETURN_ARG(QVariant, attracted), Q_ARG(QVariant, QVariant(6))));
+        const qreal ax = attracted.toMap().value(QStringLiteral("x")).toReal();
+        QVERIFY2(ax > bx, qPrintable(QStringLiteral("ax=%1 bx=%2").arg(ax).arg(bx)));
+
+        // Move pointer outside bounds and verify reset restores influence cleanly
+        QTest::mouseMove(window, QPoint(450, 300));
+        QMetaObject::invokeMethod(f, "reset");
+        QCOMPARE(f->property("_pointerInfluence").toReal(), qreal(0.0));
+
+        // Reactive palette updates on Theme profile / dark switch
+        const QColor origColor = f->property("activePalette").toList().constFirst().value<QColor>();
+        theme->setProperty("dark", false);
+        const QColor lightColor = f->property("activePalette").toList().constFirst().value<QColor>();
+        QVERIFY(origColor != lightColor);
+        resetTheme(theme);
+
+        // Performance sanity: 512 instances + rapid pattern switches
+        QVERIFY(f->setProperty("delegate", QVariant::fromValue<QQmlComponent *>(nullptr)));
+        QVERIFY(!f->property("usingDelegate").toBool());
+        QElapsedTimer timer;
+        timer.start();
+        f->setProperty("count", 512);
+        for (const QString &pat : {QStringLiteral("radial"), QStringLiteral("spiral"), QStringLiteral("wave"), QStringLiteral("scatter"), QStringLiteral("grid")})
+            f->setProperty("pattern", pat);
+        QCOMPARE(f->property("instances").toList().size(), 512);
+        qInfo() << "PERF_INSTANCING: 512 instances x 5 patterns:" << timer.elapsed() << "ms";
+
+        delete window;
+    }
+
+    void pbrMaterialPresetsAndOverrides() {
+        QQmlApplicationEngine engine;
+        QQmlComponent comp(&engine);
+        comp.setData(QByteArrayLiteral(
+            "import QtQuick\nimport Hasu.Motion 1.0\n"
+            "Window {\n"
+            "  width: 480; height: 320; visible: true\n"
+            "  property alias gold: m1\n"
+            "  property alias customGold: m2\n"
+            "  PbrMaterial { id: m1; width: 160; height: 160; preset: 'polishedGold'; surfaceShape: 'sphere' }\n"
+            "  PbrMaterial { id: m2; width: 160; height: 160; preset: 'polishedGold'; roughness: 0.78 }\n"
+            "}\n"
+        ), QUrl(QStringLiteral("qrc:/pbr_presets.qml")));
+        QVERIFY2(comp.status() == QQmlComponent::Ready, qPrintable(comp.errorString()));
+        auto *window = qobject_cast<QQuickWindow *>(comp.create());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+
+        auto *gold = window->property("gold").value<QQuickItem *>();
+        auto *customGold = window->property("customGold").value<QQuickItem *>();
+        QVERIFY(gold && customGold);
+
+        // Verify all 13 built-in presets exist and have valid physically bounded channels
+        const QStringList names = gold->property("presetNames").toStringList();
+        QCOMPARE(names.size(), 13);
+        for (const QString &name : names) {
+            QVariant data;
+            QVERIFY(QMetaObject::invokeMethod(gold, "presetData", Q_RETURN_ARG(QVariant, data), Q_ARG(QVariant, QVariant(name))));
+            const QVariantMap m = data.toMap();
+            QCOMPARE(m.value(QStringLiteral("name")).toString(), name);
+            const qreal met = m.value(QStringLiteral("metalness")).toReal();
+            const qreal rgh = m.value(QStringLiteral("roughness")).toReal();
+            const qreal cc = m.value(QStringLiteral("clearcoat")).toReal();
+            QVERIFY(std::isfinite(met) && met >= 0.0 && met <= 1.0);
+            QVERIFY(std::isfinite(rgh) && rgh >= 0.04 && rgh <= 1.0);
+            QVERIFY(std::isfinite(cc) && cc >= 0.0 && cc <= 1.0);
+        }
+
+        // Unknown preset safely returns null / false
+        QVariant badData;
+        QVERIFY(QMetaObject::invokeMethod(gold, "presetData", Q_RETURN_ARG(QVariant, badData), Q_ARG(QVariant, QVariant(QStringLiteral("unobtainium")))));
+        QVERIFY(badData.isNull() || !badData.isValid());
+        QVariant badApply;
+        QVERIFY(QMetaObject::invokeMethod(gold, "applyPreset", Q_RETURN_ARG(QVariant, badApply), Q_ARG(QVariant, QVariant(QStringLiteral("unobtainium")))));
+        QVERIFY(!badApply.toBool());
+
+        // Declarative override preserves other preset channels
+        QCOMPARE(gold->property("safeMetalness").toReal(), qreal(1.0));
+        QCOMPARE(gold->property("safeRoughness").toReal(), qreal(0.18));
+        QCOMPARE(customGold->property("safeMetalness").toReal(), qreal(1.0));
+        QCOMPARE(customGold->property("safeRoughness").toReal(), qreal(0.78));
+
+        // applyPreset resets overridden channels back to the selected preset
+        QVariant okApply;
+        QVERIFY(QMetaObject::invokeMethod(customGold, "applyPreset", Q_RETURN_ARG(QVariant, okApply), Q_ARG(QVariant, QVariant(QStringLiteral("copper")))));
+        QVERIFY(okApply.toBool());
+        QCOMPARE(customGold->property("preset").toString(), QStringLiteral("copper"));
+        QCOMPARE(customGold->property("safeRoughness").toReal(), qreal(0.28));
+        QCOMPARE(customGold->property("normalPattern").toString(), QStringLiteral("brushed"));
+
+        delete window;
+    }
+
+    void pbrMaterialBrdfPhysicsAndGuards() {
+        QQmlApplicationEngine engine;
+        QQmlComponent comp(&engine);
+        comp.setData(QByteArrayLiteral(
+            "import QtQuick\nimport Hasu.Motion 1.0\n"
+            "Window {\n"
+            "  width: 480; height: 320; visible: true\n"
+            "  property alias mat: m\n"
+            "  PbrMaterial { id: m; width: 200; height: 160; baseColor: '#cfd4dc'; metalness: 0.0; roughness: 0.25 }\n"
+            "}\n"
+        ), QUrl(QStringLiteral("qrc:/pbr_brdf.qml")));
+        QVERIFY2(comp.status() == QQmlComponent::Ready, qPrintable(comp.errorString()));
+        auto *window = qobject_cast<QQuickWindow *>(comp.create());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+
+        auto *m = window->property("mat").value<QQuickItem *>();
+        QVERIFY(m);
+
+        auto eval = [m](double nv, double nl, double nh, double hv) {
+            QVariant res;
+            const bool ok = QMetaObject::invokeMethod(m, "evaluateBrdf", Q_RETURN_ARG(QVariant, res),
+                Q_ARG(QVariant, QVariant(nv)),
+                Q_ARG(QVariant, QVariant(nl)),
+                Q_ARG(QVariant, QVariant(nh)),
+                Q_ARG(QVariant, QVariant(hv)));
+            Q_ASSERT(ok);
+            return res.toMap();
+        };
+
+        // 1. Dielectric has positive diffuse; Fresnel increases strictly at grazing angle
+        const QVariantMap normalView = eval(1.0, 1.0, 1.0, 1.0);
+        const QVariantMap grazingView = eval(0.15, 0.15, 1.0, 0.15);
+        QVERIFY(normalView.value(QStringLiteral("diffuse")).toReal() > 0.0);
+        QVERIFY(grazingView.value(QStringLiteral("fresnel")).toReal() > normalView.value(QStringLiteral("fresnel")).toReal());
+
+        // 2. Lower roughness produces a strictly sharper/higher GGX NDF peak
+        m->setProperty("roughness", 0.12);
+        const qreal smoothPeak = eval(1.0, 1.0, 1.0, 1.0).value(QStringLiteral("ndf")).toReal();
+        m->setProperty("roughness", 0.85);
+        const qreal roughPeak = eval(1.0, 1.0, 1.0, 1.0).value(QStringLiteral("ndf")).toReal();
+        QVERIFY(smoothPeak > roughPeak * 10.0);
+
+        // 3. Pure metal has zero diffuse energy
+        m->setProperty("metalness", 1.0);
+        m->setProperty("roughness", 0.2);
+        const QVariantMap metalBrdf = eval(0.8, 0.8, 0.95, 0.85);
+        QCOMPARE(metalBrdf.value(QStringLiteral("diffuse")).toReal(), qreal(0.0));
+        QVERIFY(metalBrdf.value(QStringLiteral("specular")).toReal() > 0.0);
+        QCOMPARE(metalBrdf.value(QStringLiteral("clearcoat")).toReal(), qreal(0.0));
+
+        // 4. Clearcoat adds secondary dielectric highlight even on pure metal
+        m->setProperty("clearcoat", 0.9);
+        m->setProperty("clearcoatRoughness", 0.08);
+        const QVariantMap coatedMetal = eval(0.9, 0.9, 0.99, 0.95);
+        QVERIFY(coatedMetal.value(QStringLiteral("clearcoat")).toReal() > 0.0);
+        QVERIFY(coatedMetal.value(QStringLiteral("total")).toReal() > metalBrdf.value(QStringLiteral("total")).toReal());
+
+        // 5. NaN/Infinity/extreme clamping guards
+        const double nan = std::numeric_limits<double>::quiet_NaN();
+        const double inf = std::numeric_limits<double>::infinity();
+        m->setProperty("metalness", nan);
+        m->setProperty("roughness", -5.0);
+        m->setProperty("clearcoat", inf);
+        m->setProperty("clearcoatRoughness", nan);
+        m->setProperty("ambientOcclusion", 9.0);
+        m->setProperty("emissiveIntensity", inf);
+        m->setProperty("normalStrength", -2.0);
+        m->setProperty("lightIntensity", nan);
+        m->setProperty("lightAzimuth", 999.0);
+        m->setProperty("lightElevation", -50.0);
+        QCOMPARE(m->property("safeMetalness").toReal(), qreal(0.0));
+        QCOMPARE(m->property("safeRoughness").toReal(), qreal(0.04));
+        QCOMPARE(m->property("safeClearcoat").toReal(), qreal(0.0));
+        QCOMPARE(m->property("safeClearcoatRoughness").toReal(), qreal(0.12));
+        QCOMPARE(m->property("safeAmbientOcclusion").toReal(), qreal(1.0));
+        QCOMPARE(m->property("safeEmissiveIntensity").toReal(), qreal(0.0));
+        m->setProperty("emissiveIntensity", 9.0);
+        QCOMPARE(m->property("safeEmissiveIntensity").toReal(), qreal(4.0));
+        QCOMPARE(m->property("safeNormalStrength").toReal(), qreal(0.0));
+        QCOMPARE(m->property("safeLightIntensity").toReal(), qreal(1.8));
+        QCOMPARE(m->property("safeLightAzimuth").toReal(), qreal(180.0));
+        QCOMPARE(m->property("safeLightElevation").toReal(), qreal(5.0));
+
+        const QVariantMap guarded = eval(nan, inf, -1.0, nan);
+        QVERIFY(std::isfinite(guarded.value(QStringLiteral("total")).toReal()));
+        QVERIFY(std::isfinite(guarded.value(QStringLiteral("fresnel")).toReal()));
+
+        delete window;
+    }
+
+    void pbrMaterialFallbackAndPointerLight() {
+        QQmlApplicationEngine engine;
+        QQmlComponent comp(&engine);
+        comp.setData(QByteArrayLiteral(
+            "import QtQuick\nimport Hasu.Motion 1.0\n"
+            "Window {\n"
+            "  width: 480; height: 320; visible: true\n"
+            "  property alias mat: m\n"
+            "  PbrMaterial { id: m; x: 20; y: 20; width: 220; height: 180; preset: 'obsidian'; surfaceShape: 'panel'; interactive: true }\n"
+            "}\n"
+        ), QUrl(QStringLiteral("qrc:/pbr_fallback.qml")));
+        QVERIFY2(comp.status() == QQmlComponent::Ready, qPrintable(comp.errorString()));
+        auto *window = qobject_cast<QQuickWindow *>(comp.create());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+
+        auto *theme = getTheme(engine);
+        auto *m = window->property("mat").value<QQuickItem *>();
+        QVERIFY(theme && m);
+
+        // Under offscreen software rendering, shaderActive is false and fallback renders cleanly
+        QVERIFY(!m->property("shaderActive").toBool());
+        const QVector3D restDir = m->property("lightDirection").value<QVector3D>();
+        QVERIFY(std::isfinite(restDir.x()) && std::isfinite(restDir.y()) && std::isfinite(restDir.z()));
+        QVERIFY(restDir.z() > 0.0f);
+
+        // Interactive hover steers key light toward pointer position
+        QTest::mouseMove(window, QPoint(210, 170));
+        QTRY_VERIFY(m->property("pointerActive").toBool());
+        QTRY_VERIFY(m->property("lightDirection").value<QVector3D>().x() > restDir.x() + 0.05f);
+
+        // Reduced motion disables pointer tracking and snaps light immediately back to rest
+        theme->setProperty("reducedMotion", true);
+        QVERIFY(!m->property("pointerActive").toBool());
+        const QVector3D reducedDir = m->property("lightDirection").value<QVector3D>();
+        QVERIFY(std::abs(reducedDir.x() - restDir.x()) < 0.001f);
+        QVERIFY(std::abs(reducedDir.y() - restDir.y()) < 0.001f);
+        resetTheme(theme);
+
+        // Cycle shapes, normal patterns, and emissive glow cleanly
+        for (const QString &shape : {QStringLiteral("panel"), QStringLiteral("sphere"), QStringLiteral("flat")}) {
+            m->setProperty("surfaceShape", shape);
+            for (const QString &pat : {QStringLiteral("none"), QStringLiteral("brushed"), QStringLiteral("grain"), QStringLiteral("ripple")})
+                m->setProperty("normalPattern", pat);
+        }
+        m->setProperty("emissiveColor", QColor(QStringLiteral("#44ddaa")));
+        m->setProperty("emissiveIntensity", 1.2);
+        QCOMPARE(m->property("safeEmissiveIntensity").toReal(), qreal(1.2));
+
+        // Zero-size & lifecycle create/destroy sanity
+        QElapsedTimer timer;
+        timer.start();
+        for (int i = 0; i < 50; ++i) {
+            auto *obj = createQml(engine, window->contentItem(),
+                "import QtQuick\nimport Hasu.Motion 1.0\nPbrMaterial { width: 0; height: 0; preset: 'emerald' }");
+            QPointer<QObject> guard(obj);
+            QVERIFY(guard);
+            delete obj;
+            QVERIFY(guard.isNull());
+        }
+        qInfo() << "PERF_PBR: 50 PbrMaterial create/destroy:" << timer.elapsed() << "ms";
+
+        delete window;
+    }
+
+    void pbrMaterialNormalAlphaShadowMapping() {
+        QQmlApplicationEngine engine;
+        QQmlComponent comp(&engine);
+        comp.setData(QByteArrayLiteral(
+            "import QtQuick\nimport Hasu.Motion 1.0\n"
+            "Window {\n"
+            "  width: 480; height: 320; visible: true\n"
+            "  property alias mat: m\n"
+            "  PbrMaterial { id: m; width: 200; height: 160; preset: 'brushedAluminum'; surfaceShape: 'panel' }\n"
+            "}\n"
+        ), QUrl(QStringLiteral("qrc:/pbr_maps.qml")));
+        QVERIFY2(comp.status() == QQmlComponent::Ready, qPrintable(comp.errorString()));
+        auto *window = qobject_cast<QQuickWindow *>(comp.create());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+
+        auto *m = window->property("mat").value<QQuickItem *>();
+        QVERIFY(m);
+
+        // 1. Default map flags are false when no external URLs are bound
+        QVERIFY(!m->property("hasNormalMap").toBool());
+        QVERIFY(!m->property("hasAlphaMap").toBool());
+        QVERIFY(!m->property("hasShadowMap").toBool());
+
+        // Real 1x1 PNG data URI verifies Image.Ready -> has*Map pipeline without external files
+        const QUrl whitePng(QStringLiteral("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII="));
+        m->setProperty("normalMap", whitePng);
+        m->setProperty("alphaMap", whitePng);
+        m->setProperty("shadowMap", whitePng);
+        QTRY_VERIFY(m->property("hasNormalMap").toBool());
+        QTRY_VERIFY(m->property("hasAlphaMap").toBool());
+        QTRY_VERIFY(m->property("hasShadowMap").toBool());
+
+        // Clearing URLs safely resets map flags
+        m->setProperty("normalMap", QUrl());
+        m->setProperty("alphaMap", QUrl());
+        m->setProperty("shadowMap", QUrl());
+        QVERIFY(!m->property("hasNormalMap").toBool());
+        QVERIFY(!m->property("hasAlphaMap").toBool());
+        QVERIFY(!m->property("hasShadowMap").toBool());
+
+        // UV tiling clamps safely
+        const double nan = std::numeric_limits<double>::quiet_NaN();
+        const double inf = std::numeric_limits<double>::infinity();
+        m->setProperty("mapUvScale", 0.0);
+        QCOMPARE(m->property("safeMapUvScale").toReal(), qreal(0.1));
+        m->setProperty("mapUvScale", 99.0);
+        QCOMPARE(m->property("safeMapUvScale").toReal(), qreal(16.0));
+        m->setProperty("mapUvScale", nan);
+        QCOMPARE(m->property("safeMapUvScale").toReal(), qreal(1.0));
+
+        // 2. Alpha mapping evaluation (opaque / blend / mask cutout)
+        auto evalAlpha = [m](double raw) {
+            QVariant out;
+            const bool ok = QMetaObject::invokeMethod(m, "evaluateAlpha", Q_RETURN_ARG(QVariant, out), Q_ARG(QVariant, QVariant(raw)));
+            Q_ASSERT(ok);
+            return out.toReal();
+        };
+
+        m->setProperty("alphaMode", QStringLiteral("opaque"));
+        m->setProperty("opacityFactor", 0.2);
+        QCOMPARE(evalAlpha(0.1), qreal(1.0));
+
+        m->setProperty("alphaMode", QStringLiteral("blend"));
+        m->setProperty("opacityFactor", 0.5);
+        QVERIFY(std::abs(evalAlpha(0.8) - 0.4) < 0.0001);
+        QCOMPARE(evalAlpha(nan), qreal(0.5));
+
+        m->setProperty("alphaMode", QStringLiteral("mask"));
+        m->setProperty("opacityFactor", 1.0);
+        m->setProperty("alphaCutoff", 0.6);
+        QCOMPARE(evalAlpha(0.75), qreal(1.0));
+        QCOMPARE(evalAlpha(0.45), qreal(0.0));
+
+        m->setProperty("alphaCutoff", inf);
+        QCOMPARE(m->property("safeAlphaCutoff").toReal(), qreal(0.5));
+        m->setProperty("opacityFactor", -4.0);
+        QCOMPARE(m->property("safeOpacityFactor").toReal(), qreal(0.0));
+
+        for (const QString &apat : {QStringLiteral("none"), QStringLiteral("perforated"), QStringLiteral("stripes"), QStringLiteral("vignette"), QStringLiteral("noise")})
+            m->setProperty("alphaPattern", apat);
+
+        // 3. Shadow mapping evaluation & directional offset
+        auto evalShadow = [m](double nl, double hDiff, double sMap) {
+            QVariant out;
+            const bool ok = QMetaObject::invokeMethod(m, "evaluateShadow", Q_RETURN_ARG(QVariant, out),
+                Q_ARG(QVariant, QVariant(nl)), Q_ARG(QVariant, QVariant(hDiff)), Q_ARG(QVariant, QVariant(sMap)));
+            Q_ASSERT(ok);
+            return out.toReal();
+        };
+
+        m->setProperty("shadowEnabled", false);
+        QCOMPARE(evalShadow(0.8, 0.5, 0.1), qreal(1.0));
+        const QPointF offDisabled = m->property("shadowOffset").toPointF();
+        QCOMPARE(offDisabled.x(), qreal(0.0));
+        QCOMPARE(offDisabled.y(), qreal(0.0));
+
+        m->setProperty("shadowEnabled", true);
+        m->setProperty("shadowStrength", 0.6);
+        m->setProperty("shadowDistance", 16.0);
+        m->setProperty("normalStrength", 0.5);
+        const QVector3D lDir = m->property("lightDirection").value<QVector3D>();
+        const QPointF offEnabled = m->property("shadowOffset").toPointF();
+        // Shadow opposes key light XY vector
+        QVERIFY(offEnabled.x() * lDir.x() <= 0.0);
+        QVERIFY(offEnabled.y() * lDir.y() <= 0.0);
+        QVERIFY(evalShadow(0.8, 0.0, 1.0) == qreal(1.0));
+        const qreal occluded = evalShadow(0.8, 0.4, 0.3);
+        QVERIFY(occluded < 1.0 && occluded >= 0.0);
+        m->setProperty("shadowStrength", 1.0);
+        QVERIFY(evalShadow(0.8, 0.4, 0.3) < occluded);
+        QCOMPARE(evalShadow(0.0, 0.0, 1.0), qreal(0.0));
+
+        // Shadow guards
+        m->setProperty("shadowStrength", nan);
+        m->setProperty("shadowSoftness", 9.0);
+        m->setProperty("shadowDistance", 999.0);
+        QCOMPARE(m->property("safeShadowStrength").toReal(), qreal(0.55));
+        QCOMPARE(m->property("safeShadowSoftness").toReal(), qreal(1.0));
+        QCOMPARE(m->property("safeShadowDistance").toReal(), qreal(40.0));
+        const qreal safeS = evalShadow(nan, inf, nan);
+        QVERIFY(std::isfinite(safeS) && safeS >= 0.0 && safeS <= 1.0);
+
+        delete window;
+    }
+
+    void pbrMaterialImageBasedLighting() {
+        QQmlApplicationEngine engine;
+        QQmlComponent comp(&engine);
+        comp.setData(QByteArrayLiteral(
+            "import QtQuick\nimport Hasu.Motion 1.0\n"
+            "Window {\n"
+            "  width: 480; height: 320; visible: true\n"
+            "  property alias mat: m\n"
+            "  PbrMaterial { id: m; width: 200; height: 160; preset: 'polishedGold'; surfaceShape: 'sphere' }\n"
+            "}\n"
+        ), QUrl(QStringLiteral("qrc:/pbr_ibl.qml")));
+        QVERIFY2(comp.status() == QQmlComponent::Ready, qPrintable(comp.errorString()));
+        auto *window = qobject_cast<QQuickWindow *>(comp.create());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+
+        auto *m = window->property("mat").value<QQuickItem *>();
+        QVERIFY(m);
+
+        // 1. All 6 environment presets listed & switch cleanly
+        const QStringList envPresets = m->property("environmentPresetNames").toStringList();
+        QCOMPARE(envPresets.size(), 6);
+        for (const QString &ep : envPresets) {
+            m->setProperty("environmentPreset", ep);
+            QCOMPARE(m->property("environmentPreset").toString(), ep);
+        }
+        m->setProperty("environmentPreset", QStringLiteral("studio"));
+
+        // 2. External equirectangular environment map pipeline
+        QVERIFY(!m->property("hasEnvironmentMap").toBool());
+        const QUrl envPng(QStringLiteral("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII="));
+        m->setProperty("environmentMap", envPng);
+        QTRY_VERIFY(m->property("hasEnvironmentMap").toBool());
+        m->setProperty("environmentMap", QUrl());
+        QVERIFY(!m->property("hasEnvironmentMap").toBool());
+
+        // 3. Split-sum IBL energy & physics checks
+        auto evalIbl = [m](double nv) {
+            QVariant out;
+            const bool ok = QMetaObject::invokeMethod(m, "evaluateIbl", Q_RETURN_ARG(QVariant, out), Q_ARG(QVariant, QVariant(nv)));
+            Q_ASSERT(ok);
+            return out.toMap();
+        };
+
+        // Disabled / zero intensity / preset='none' return zero energy
+        m->setProperty("iblEnabled", false);
+        QCOMPARE(evalIbl(0.8).value(QStringLiteral("total")).toReal(), qreal(0.0));
+        m->setProperty("iblEnabled", true);
+        m->setProperty("iblIntensity", 0.0);
+        QCOMPARE(evalIbl(0.8).value(QStringLiteral("total")).toReal(), qreal(0.0));
+        m->setProperty("iblIntensity", 1.0);
+        m->setProperty("environmentPreset", QStringLiteral("none"));
+        QCOMPARE(evalIbl(0.8).value(QStringLiteral("total")).toReal(), qreal(0.0));
+
+        // Pure metal (polishedGold): zero diffuse IBL, positive specular reflection
+        m->setProperty("environmentPreset", QStringLiteral("studio"));
+        const QVariantMap metalIbl = evalIbl(0.8);
+        QCOMPARE(metalIbl.value(QStringLiteral("diffuse")).toReal(), qreal(0.0));
+        QVERIFY(metalIbl.value(QStringLiteral("specular")).toReal() > 0.0);
+
+        // Dielectric: positive diffuse IBL and grazing Fresnel increases; roughness attenuates grazing Fresnel
+        m->setProperty("metalness", 0.0);
+        m->setProperty("roughness", 0.12);
+        const QVariantMap dielNormal = evalIbl(1.0);
+        const QVariantMap dielSmoothGrazing = evalIbl(0.1);
+        QVERIFY(dielNormal.value(QStringLiteral("diffuse")).toReal() > 0.0);
+        QVERIFY(dielSmoothGrazing.value(QStringLiteral("fresnel")).toReal() > dielNormal.value(QStringLiteral("fresnel")).toReal());
+        m->setProperty("roughness", 0.90);
+        const QVariantMap dielRoughGrazing = evalIbl(0.1);
+        QVERIFY(dielRoughGrazing.value(QStringLiteral("fresnel")).toReal() < dielSmoothGrazing.value(QStringLiteral("fresnel")).toReal());
+
+        // Environment preset changes irradiance luminance
+        m->setProperty("environmentPreset", QStringLiteral("arctic"));
+        const qreal arcticTotal = evalIbl(0.8).value(QStringLiteral("total")).toReal();
+        m->setProperty("environmentPreset", QStringLiteral("neon"));
+        const qreal neonTotal = evalIbl(0.8).value(QStringLiteral("total")).toReal();
+        QVERIFY(arcticTotal > neonTotal);
+
+        // 4. NaN/Infinity/range clamping guards
+        const double nan = std::numeric_limits<double>::quiet_NaN();
+        const double inf = std::numeric_limits<double>::infinity();
+        m->setProperty("iblIntensity", nan);
+        QCOMPARE(m->property("safeIblIntensity").toReal(), qreal(1.0));
+        m->setProperty("iblIntensity", 12.0);
+        QCOMPARE(m->property("safeIblIntensity").toReal(), qreal(4.0));
+        m->setProperty("iblRotation", inf);
+        QCOMPARE(m->property("safeIblRotation").toReal(), qreal(0.0));
+        m->setProperty("iblRotation", -360.0);
+        QCOMPARE(m->property("safeIblRotation").toReal(), qreal(-180.0));
+        QVERIFY(std::isfinite(evalIbl(nan).value(QStringLiteral("total")).toReal()));
+
+        delete window;
+    }
+
+    void newShaderPrimitivesAndFallbacks() {
+        QQmlApplicationEngine engine;
+        QQmlComponent comp(&engine);
+        comp.setData(QByteArrayLiteral(
+            "import QtQuick\nimport Hasu.Motion 1.0\n"
+            "Window {\n"
+            "  width: 640; height: 480; visible: true\n"
+            "  property alias glass: g\n"
+            "  property alias mesh: m\n"
+            "  property alias noise: n\n"
+            "  FrostedGlass { id: g; x: 10; y: 10; width: 220; height: 120; interactive: true }\n"
+            "  MeshGradient { id: m; x: 240; y: 10; width: 220; height: 120; interactive: true }\n"
+            "  NoiseField { id: n; x: 10; y: 150; width: 220; height: 120; mode: 'contours'; interactive: true }\n"
+            "}\n"
+        ), QUrl(QStringLiteral("qrc:/new_shaders.qml")));
+        QVERIFY2(comp.status() == QQmlComponent::Ready, qPrintable(comp.errorString()));
+        auto *window = qobject_cast<QQuickWindow *>(comp.create());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+
+        auto *theme = getTheme(engine);
+        auto *g = window->property("glass").value<QQuickItem *>();
+        auto *m = window->property("mesh").value<QQuickItem *>();
+        auto *n = window->property("noise").value<QQuickItem *>();
+        QVERIFY(theme && g && m && n);
+
+        // Under offscreen software rendering all 3 fall back gracefully
+        QVERIFY(!g->property("shaderActive").toBool());
+        QVERIFY(!m->property("shaderActive").toBool());
+        QVERIFY(!n->property("shaderActive").toBool());
+
+        // MeshGradient & NoiseField advance clock when active
+        QVERIFY(m->property("animating").toBool());
+        QVERIFY(n->property("animating").toBool());
+        const qreal mt0 = m->property("time").toReal();
+        const qreal nt0 = n->property("time").toReal();
+        QTRY_VERIFY(m->property("time").toReal() > mt0 + 0.02);
+        QTRY_VERIFY(n->property("time").toReal() > nt0 + 0.02);
+
+        // Idle-off gating (paused, hidden, zero opacity, zero speed, reduced motion)
+        m->setProperty("paused", true);
+        QVERIFY(!m->property("animating").toBool());
+        m->setProperty("paused", false);
+        n->setProperty("visible", false);
+        QVERIFY(!n->property("animating").toBool());
+        n->setProperty("visible", true);
+        n->setProperty("opacity", 0.0);
+        QVERIFY(!n->property("animating").toBool());
+        n->setProperty("opacity", 1.0);
+        n->setProperty("speed", 0.0);
+        QVERIFY(!n->property("animating").toBool());
+        n->setProperty("speed", 1.0);
+        theme->setProperty("reducedMotion", true);
+        QVERIFY(!m->property("animating").toBool());
+        QVERIFY(!n->property("animating").toBool());
+        resetTheme(theme);
+
+        // Pointer hover tracking & reset on FrostedGlass
+        QTest::mouseMove(window, QPoint(120, 70));
+        QTRY_VERIFY(g->property("pointerActive").toBool());
+        theme->setProperty("reducedMotion", true);
+        QVERIFY(!g->property("pointerActive").toBool());
+        QCOMPARE(g->property("_pointerInfluence").toReal(), qreal(0.0));
+        resetTheme(theme);
+
+        // Cycle NoiseField modes
+        for (const QString &mode : {QStringLiteral("fbm"), QStringLiteral("contours"), QStringLiteral("cells")}) {
+            n->setProperty("mode", mode);
+            QCOMPARE(n->property("mode").toString(), mode);
+        }
+
+        // NaN/Infinity/out-of-range clamping guards across all 3 primitives
+        const double nan = std::numeric_limits<double>::quiet_NaN();
+        const double inf = std::numeric_limits<double>::infinity();
+        g->setProperty("frostIntensity", nan);
+        g->setProperty("refraction", 5.0);
+        g->setProperty("chromaticAberration", -2.0);
+        g->setProperty("grainStrength", 9.0);
+        QCOMPARE(g->property("safeFrost").toReal(), qreal(0.72));
+        QCOMPARE(g->property("safeRefraction").toReal(), qreal(1.0));
+        QCOMPARE(g->property("safeChroma").toReal(), qreal(0.0));
+        QCOMPARE(g->property("safeGrain").toReal(), qreal(0.25));
+
+        m->setProperty("warp", inf);
+        m->setProperty("contrast", 0.0);
+        m->setProperty("grainStrength", -1.0);
+        m->setProperty("speed", 99.0);
+        QCOMPARE(m->property("safeWarp").toReal(), qreal(0.6));
+        QCOMPARE(m->property("safeContrast").toReal(), qreal(0.5));
+        QCOMPARE(m->property("safeGrain").toReal(), qreal(0.0));
+        QCOMPARE(m->property("safeSpeed").toReal(), qreal(10.0));
+
+        n->setProperty("noiseScale", nan);
+        n->setProperty("octaves", 99);
+        n->setProperty("intensity", -1.0);
+        n->setProperty("contrast", 9.0);
+        n->setProperty("speed", inf);
+        QCOMPARE(n->property("safeScale").toReal(), qreal(3.2));
+        QCOMPARE(n->property("safeOctaves").toInt(), 5);
+        QCOMPARE(n->property("safeIntensity").toReal(), qreal(0.0));
+        QCOMPARE(n->property("safeContrast").toReal(), qreal(3.0));
+        QCOMPARE(n->property("safeSpeed").toReal(), qreal(1.0));
+
+        // 50x lifecycle create/destroy sanity
+        for (int i = 0; i < 50; ++i) {
+            auto *obj = createQml(engine, window->contentItem(),
+                "import QtQuick\nimport Hasu.Motion 1.0\nItem { FrostedGlass {} MeshGradient {} NoiseField {} }");
+            QPointer<QObject> guard(obj);
+            QVERIFY(guard);
+            delete obj;
+            QVERIFY(guard.isNull());
+        }
+
+        delete window;
+    }
+
+    void planarReflectionContractsAndGuards() {
+        QQmlApplicationEngine engine;
+        QQmlComponent comp(&engine);
+        comp.setData(QByteArrayLiteral(
+            "import QtQuick\nimport Hasu.Motion 1.0\n"
+            "Window {\n"
+            "  width: 480; height: 320; visible: true\n"
+            "  property alias src: subject\n"
+            "  property alias refl: r\n"
+            "  Rectangle { id: subject; width: 220; height: 80; color: Theme.accent }\n"
+            "  PlanarReflection { id: r; y: 80; width: 220; height: 80 }\n"
+            "}\n"
+        ), QUrl(QStringLiteral("qrc:/planar_refl.qml")));
+        QVERIFY2(comp.status() == QQmlComponent::Ready, qPrintable(comp.errorString()));
+        auto *window = qobject_cast<QQuickWindow *>(comp.create());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+
+        auto *theme = getTheme(engine);
+        auto *src = window->property("src").value<QQuickItem *>();
+        auto *r = window->property("refl").value<QQuickItem *>();
+        QVERIFY(theme && src && r);
+
+        // No source initially -> safe idle state
+        QVERIFY(!r->property("hasSource").toBool());
+        QVERIFY(!r->property("animating").toBool());
+        QVERIFY(!r->property("shaderActive").toBool());
+
+        // Self-reference guard prevents recursive ShaderEffectSource capture
+        r->setProperty("sourceItem", QVariant::fromValue(r));
+        QVERIFY(!r->property("hasSource").toBool());
+
+        // Valid source enables capture; static by default (rippleAmplitude = 0) keeps animating false
+        r->setProperty("sourceItem", QVariant::fromValue(src));
+        QVERIFY(r->property("hasSource").toBool());
+        QVERIFY(!r->property("animating").toBool());
+
+        // Enabling ripple animates and advances clock
+        r->setProperty("rippleAmplitude", 0.6);
+        QVERIFY(r->property("animating").toBool());
+        const qreal t0 = r->property("time").toReal();
+        QTRY_VERIFY(r->property("time").toReal() > t0 + 0.02);
+
+        // Idle-off gating (paused, hidden, zero opacity, zero speed, reduced motion)
+        r->setProperty("paused", true);
+        QVERIFY(!r->property("animating").toBool());
+        r->setProperty("paused", false);
+        r->setProperty("visible", false);
+        QVERIFY(!r->property("animating").toBool());
+        r->setProperty("visible", true);
+        r->setProperty("opacity", 0.0);
+        QVERIFY(!r->property("animating").toBool());
+        r->setProperty("opacity", 1.0);
+        r->setProperty("speed", 0.0);
+        QVERIFY(!r->property("animating").toBool());
+        r->setProperty("speed", 1.0);
+        theme->setProperty("reducedMotion", true);
+        QVERIFY(!r->property("animating").toBool());
+        resetTheme(theme);
+
+        // All 4 mirror directions switch cleanly
+        for (const QString &dir : {QStringLiteral("bottom"), QStringLiteral("top"), QStringLiteral("left"), QStringLiteral("right")}) {
+            r->setProperty("direction", dir);
+            QCOMPARE(r->property("direction").toString(), dir);
+        }
+
+        // Reflectivity falloff math
+        auto evalRefl = [r](double d) {
+            QVariant out;
+            const bool ok = QMetaObject::invokeMethod(r, "evaluateReflectivity", Q_RETURN_ARG(QVariant, out), Q_ARG(QVariant, QVariant(d)));
+            Q_ASSERT(ok);
+            return out.toReal();
+        };
+        r->setProperty("reflectivity", 0.6);
+        r->setProperty("roughness", 0.0);
+        r->setProperty("fadeLength", 0.8);
+        r->setProperty("fadeExponent", 1.5);
+        const qreal seam = evalRefl(0.0);
+        const qreal mid = evalRefl(0.4);
+        const qreal far = evalRefl(0.8);
+        QVERIFY(seam > mid && mid > far);
+        QCOMPARE(far, qreal(0.0));
+        QCOMPARE(evalRefl(1.0), qreal(0.0));
+        r->setProperty("roughness", 1.0);
+        QVERIFY(evalRefl(0.0) < seam);
+
+        // NaN/Infinity/out-of-range clamping guards
+        const double nan = std::numeric_limits<double>::quiet_NaN();
+        const double inf = std::numeric_limits<double>::infinity();
+        r->setProperty("reflectivity", nan);
+        r->setProperty("roughness", 5.0);
+        r->setProperty("fadeExponent", 0.0);
+        r->setProperty("fadeLength", 9.0);
+        r->setProperty("seamOpacity", -1.0);
+        r->setProperty("tintStrength", inf);
+        r->setProperty("rippleAmplitude", 9.0);
+        r->setProperty("rippleFrequency", 99.0);
+        r->setProperty("speed", -5.0);
+        QCOMPARE(r->property("safeReflectivity").toReal(), qreal(0.48));
+        QCOMPARE(r->property("safeRoughness").toReal(), qreal(1.0));
+        QCOMPARE(r->property("safeFadeExponent").toReal(), qreal(0.2));
+        QCOMPARE(r->property("safeFadeLength").toReal(), qreal(1.0));
+        QCOMPARE(r->property("safeSeamOpacity").toReal(), qreal(0.0));
+        QCOMPARE(r->property("safeTintStrength").toReal(), qreal(0.18));
+        QCOMPARE(r->property("safeRipple").toReal(), qreal(1.0));
+        QCOMPARE(r->property("safeRippleFrequency").toReal(), qreal(24.0));
+        QCOMPARE(r->property("safeSpeed").toReal(), qreal(0.0));
+        QVERIFY(std::isfinite(evalRefl(nan)));
+
+        // 50x lifecycle create/destroy sanity
+        for (int i = 0; i < 50; ++i) {
+            auto *obj = createQml(engine, window->contentItem(),
+                "import QtQuick\nimport Hasu.Motion 1.0\nPlanarReflection { width: 120; height: 60 }");
+            QPointer<QObject> guard(obj);
+            QVERIFY(guard);
+            delete obj;
+            QVERIFY(guard.isNull());
+        }
+
+        delete window;
+    }
+
+    void gpuParticlesContractsAndPhysics() {
+        QQmlApplicationEngine engine;
+        QQmlComponent comp(&engine);
+        comp.setData(QByteArrayLiteral(
+            "import QtQuick\nimport Hasu.Motion 1.0\n"
+            "Window {\n"
+            "  width: 480; height: 320; visible: true\n"
+            "  property alias p1: gp1\n"
+            "  property alias p2: gp2\n"
+            "  GpuParticles { id: gp1; width: 320; height: 200; count: 32; seed: 777; emitter: 'fountain'; shape: 'spark' }\n"
+            "  GpuParticles { id: gp2; width: 320; height: 200; count: 32; seed: 777; emitter: 'fountain'; shape: 'spark' }\n"
+            "}\n"
+        ), QUrl(QStringLiteral("qrc:/gpu_particles.qml")));
+        QVERIFY2(comp.status() == QQmlComponent::Ready, qPrintable(comp.errorString()));
+        auto *window = qobject_cast<QQuickWindow *>(comp.create());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+
+        auto *theme = getTheme(engine);
+        auto *p1 = window->property("p1").value<QQuickItem *>();
+        auto *p2 = window->property("p2").value<QQuickItem *>();
+        QVERIFY(theme && p1 && p2);
+
+        // Software fallback active offscreen
+        QVERIFY(!p1->property("shaderActive").toBool());
+        QVERIFY(p1->property("animating").toBool());
+
+        // Determinism: restart both to t=0 and verify identical sampleParticle(0)
+        QMetaObject::invokeMethod(p1, "restart");
+        QMetaObject::invokeMethod(p2, "restart");
+        p1->setProperty("paused", true);
+        p2->setProperty("paused", true);
+        QCOMPARE(p1->property("time").toReal(), qreal(0.0));
+        QVariant s1, s2;
+        QVERIFY(QMetaObject::invokeMethod(p1, "sampleParticle", Q_RETURN_ARG(QVariant, s1), Q_ARG(QVariant, QVariant(0))));
+        QVERIFY(QMetaObject::invokeMethod(p2, "sampleParticle", Q_RETURN_ARG(QVariant, s2), Q_ARG(QVariant, QVariant(0))));
+        QCOMPARE(s1.toMap().value(QStringLiteral("x")).toReal(), s2.toMap().value(QStringLiteral("x")).toReal());
+        QCOMPARE(s1.toMap().value(QStringLiteral("y")).toReal(), s2.toMap().value(QStringLiteral("y")).toReal());
+
+        // Reseed changes deterministic seed cleanly
+        QVERIFY(QMetaObject::invokeMethod(p2, "reseed", Q_ARG(QVariant, QVariant())));
+        QVERIFY(p1->property("seed").toInt() != p2->property("seed").toInt());
+        QVERIFY(QMetaObject::invokeMethod(p2, "reseed", Q_ARG(QVariant, QVariant(777))));
+        QCOMPARE(p2->property("seed").toInt(), 777);
+
+        // Higher gravity pulls fountain particles further downward (larger y)
+        p1->setProperty("gravity", 0.0);
+        QVariant lowG;
+        QVERIFY(QMetaObject::invokeMethod(p1, "sampleParticle", Q_RETURN_ARG(QVariant, lowG), Q_ARG(QVariant, QVariant(1))));
+        p1->setProperty("gravity", 300.0);
+        QVariant highG;
+        QVERIFY(QMetaObject::invokeMethod(p1, "sampleParticle", Q_RETURN_ARG(QVariant, highG), Q_ARG(QVariant, QVariant(1))));
+        QVERIFY(highG.toMap().value(QStringLiteral("y")).toReal() > lowG.toMap().value(QStringLiteral("y")).toReal());
+
+        // All emitters & shapes produce valid finite particle samples
+        for (const QString &em : {QStringLiteral("ambient"), QStringLiteral("fountain"), QStringLiteral("burst"), QStringLiteral("vortex")}) {
+            p1->setProperty("emitter", em);
+            for (const QString &sh : {QStringLiteral("glow"), QStringLiteral("dot"), QStringLiteral("spark"), QStringLiteral("diamond")}) {
+                p1->setProperty("shape", sh);
+                QVariant sp;
+                QVERIFY(QMetaObject::invokeMethod(p1, "sampleParticle", Q_RETURN_ARG(QVariant, sp), Q_ARG(QVariant, QVariant(0))));
+                const QVariantMap m = sp.toMap();
+                QVERIFY(std::isfinite(m.value(QStringLiteral("x")).toReal()));
+                QVERIFY(std::isfinite(m.value(QStringLiteral("y")).toReal()));
+                QVERIFY(std::isfinite(m.value(QStringLiteral("size")).toReal()));
+                QVERIFY(std::isfinite(m.value(QStringLiteral("opacity")).toReal()));
+            }
+        }
+
+        // Advance clock when unpaused; verify idle-off gating
+        p1->setProperty("paused", false);
+        const qreal t0 = p1->property("time").toReal();
+        QTRY_VERIFY(p1->property("time").toReal() > t0 + 0.02);
+        p1->setProperty("running", false);
+        QVERIFY(!p1->property("animating").toBool());
+        p1->setProperty("running", true);
+        p1->setProperty("visible", false);
+        QVERIFY(!p1->property("animating").toBool());
+        p1->setProperty("visible", true);
+        p1->setProperty("opacity", 0.0);
+        QVERIFY(!p1->property("animating").toBool());
+        p1->setProperty("opacity", 1.0);
+        theme->setProperty("reducedMotion", true);
+        QVERIFY(!p1->property("animating").toBool());
+        resetTheme(theme);
+
+        // NaN/Infinity/out-of-range clamping guards
+        const double nan = std::numeric_limits<double>::quiet_NaN();
+        const double inf = std::numeric_limits<double>::infinity();
+        p1->setProperty("count", 999);
+        QCOMPARE(p1->property("safeCount").toInt(), 96);
+        p1->setProperty("count", -4);
+        QCOMPARE(p1->property("safeCount").toInt(), 0);
+        QVERIFY(!p1->property("animating").toBool());
+        p1->setProperty("count", 16);
+        p1->setProperty("particleSize", 200.0);
+        p1->setProperty("lifetime", nan);
+        p1->setProperty("speed", inf);
+        p1->setProperty("intensity", -1.0);
+        p1->setProperty("gravity", 9999.0);
+        p1->setProperty("spread", 0.0);
+        p1->setProperty("turbulence", nan);
+        QCOMPARE(p1->property("safeSize").toReal(), qreal(48.0));
+        QCOMPARE(p1->property("safeLifetime").toReal(), qreal(3.2));
+        QCOMPARE(p1->property("safeSpeed").toReal(), qreal(1.0));
+        QCOMPARE(p1->property("safeIntensity").toReal(), qreal(0.0));
+        QCOMPARE(p1->property("safeGravity").toReal(), qreal(400.0));
+        QCOMPARE(p1->property("safeSpread").toReal(), qreal(0.05));
+        QCOMPARE(p1->property("safeTurbulence").toReal(), qreal(0.25));
+
+        // Out-of-range sampleParticle returns null
+        QVariant oob;
+        QVERIFY(QMetaObject::invokeMethod(p1, "sampleParticle", Q_RETURN_ARG(QVariant, oob), Q_ARG(QVariant, QVariant(-1))));
+        QVERIFY(oob.isNull() || !oob.isValid());
+
+        // 50x create/destroy lifecycle sanity
+        for (int i = 0; i < 50; ++i) {
+            auto *obj = createQml(engine, window->contentItem(),
+                "import QtQuick\nimport Hasu.Motion 1.0\nGpuParticles { width: 160; height: 100; count: 16 }");
+            QPointer<QObject> guard(obj);
+            QVERIFY(guard);
+            delete obj;
+            QVERIFY(guard.isNull());
+        }
+
+        delete window;
+    }
+
+    void pbrMaterialEmissiveFeatures() {
+        QQmlApplicationEngine engine;
+        QQmlComponent comp(&engine);
+        comp.setData(QByteArrayLiteral(
+            "import QtQuick\nimport Hasu.Motion 1.0\n"
+            "Window {\n"
+            "  width: 480; height: 320; visible: true\n"
+            "  property alias mat: m\n"
+            "  PbrMaterial { id: m; width: 200; height: 160; preset: 'neonPlasma'; surfaceShape: 'sphere' }\n"
+            "}\n"
+        ), QUrl(QStringLiteral("qrc:/pbr_emissive.qml")));
+        QVERIFY2(comp.status() == QQmlComponent::Ready, qPrintable(comp.errorString()));
+        auto *window = qobject_cast<QQuickWindow *>(comp.create());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+
+        auto *theme = getTheme(engine);
+        auto *m = window->property("mat").value<QQuickItem *>();
+        QVERIFY(theme && m);
+
+        // Emissive preset populates emissive channels cleanly
+        QVERIFY(m->property("safeEmissiveIntensity").toReal() > 1.0);
+        QCOMPARE(m->property("emissivePattern").toString(), QStringLiteral("rim"));
+        QVERIFY(m->property("safeEmissiveBloom").toReal() > 0.5);
+
+        // Emissive map URL loading pipeline
+        QVERIFY(!m->property("hasEmissiveMap").toBool());
+        const QUrl emPng(QStringLiteral("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII="));
+        m->setProperty("emissiveMap", emPng);
+        QTRY_VERIFY(m->property("hasEmissiveMap").toBool());
+        m->setProperty("emissiveMap", QUrl());
+        QVERIFY(!m->property("hasEmissiveMap").toBool());
+
+        // Static by default when emissivePulseSpeed == 0 and pattern != pulseBands
+        QVERIFY(!m->property("emissiveAnimating").toBool());
+        m->setProperty("emissivePulseSpeed", 2.5);
+        QVERIFY(m->property("emissiveAnimating").toBool());
+        const qreal t0 = m->property("emissiveTime").toReal();
+        QTRY_VERIFY(m->property("emissiveTime").toReal() > t0 + 0.02);
+
+        // Idle-off gating & reducedMotion snapping
+        theme->setProperty("reducedMotion", true);
+        QVERIFY(!m->property("emissiveAnimating").toBool());
+        QCOMPARE(m->property("effectiveEmissiveIntensity").toReal(), m->property("safeEmissiveIntensity").toReal());
+        resetTheme(theme);
+
+        // All 5 emissive patterns accepted cleanly
+        for (const QString &pat : {QStringLiteral("solid"), QStringLiteral("rim"), QStringLiteral("grid"), QStringLiteral("pulseBands"), QStringLiteral("core")}) {
+            m->setProperty("emissivePattern", pat);
+            QCOMPARE(m->property("emissivePattern").toString(), pat);
+        }
+
+        // evaluateEmissive physics & pulse modulation checks
+        auto evalEm = [m](double edgeDist, double phase) {
+            QVariant out;
+            const bool ok = QMetaObject::invokeMethod(m, "evaluateEmissive", Q_RETURN_ARG(QVariant, out),
+                Q_ARG(QVariant, QVariant(edgeDist)), Q_ARG(QVariant, QVariant(phase)));
+            Q_ASSERT(ok);
+            return out.toMap();
+        };
+        m->setProperty("emissiveIntensity", 2.0);
+        m->setProperty("emissiveBloom", 0.8);
+        m->setProperty("emissivePulseDepth", 0.5);
+        m->setProperty("emissivePulseSpeed", 2.0);
+        const QVariantMap peak = evalEm(0.0, M_PI * 0.5);
+        const QVariantMap trough = evalEm(0.0, -M_PI * 0.5);
+        const QVariantMap farHalo = evalEm(40.0, M_PI * 0.5);
+        QVERIFY(peak.value(QStringLiteral("intensity")).toReal() > trough.value(QStringLiteral("intensity")).toReal());
+        QVERIFY(peak.value(QStringLiteral("bloom")).toReal() > farHalo.value(QStringLiteral("bloom")).toReal());
+
+        m->setProperty("emissiveIntensity", 0.0);
+        QCOMPARE(evalEm(0.0, 0.0).value(QStringLiteral("bloom")).toReal(), qreal(0.0));
+
+        // Clamping guards
+        const double nan = std::numeric_limits<double>::quiet_NaN();
+        const double inf = std::numeric_limits<double>::infinity();
+        m->setProperty("emissiveBloom", 9.0);
+        m->setProperty("emissivePulseSpeed", nan);
+        m->setProperty("emissivePulseDepth", inf);
+        QCOMPARE(m->property("safeEmissiveBloom").toReal(), qreal(1.0));
+        QCOMPARE(m->property("safeEmissivePulseSpeed").toReal(), qreal(0.0));
+        QCOMPARE(m->property("safeEmissivePulseDepth").toReal(), qreal(0.35));
+        QVERIFY(std::isfinite(evalEm(nan, inf).value(QStringLiteral("bloom")).toReal()));
+
+        delete window;
+    }
+
+    void hdrBloomContractsAndToneMapping() {
+        QQmlApplicationEngine engine;
+        QQmlComponent comp(&engine);
+        comp.setData(QByteArrayLiteral(
+            "import QtQuick\nimport Hasu.Motion 1.0\n"
+            "Window {\n"
+            "  width: 480; height: 320; visible: true\n"
+            "  property alias src: target\n"
+            "  property alias bloom: b\n"
+            "  Rectangle { id: target; width: 200; height: 80; color: '#f24be0'; visible: false }\n"
+            "  HdrBloom { id: b; width: 200; height: 80 }\n"
+            "}\n"
+        ), QUrl(QStringLiteral("qrc:/hdr_bloom.qml")));
+        QVERIFY2(comp.status() == QQmlComponent::Ready, qPrintable(comp.errorString()));
+        auto *window = qobject_cast<QQuickWindow *>(comp.create());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+
+        auto *src = window->property("src").value<QQuickItem *>();
+        auto *b = window->property("bloom").value<QQuickItem *>();
+        QVERIFY(src && b);
+
+        // No source initially, software fallback active offscreen
+        QVERIFY(!b->property("hasSource").toBool());
+        QVERIFY(!b->property("shaderActive").toBool());
+
+        // Self-reference guard prevents recursive ShaderEffectSource capture
+        b->setProperty("sourceItem", QVariant::fromValue(b));
+        QVERIFY(!b->property("hasSource").toBool());
+
+        // Valid source activates capture cleanly
+        b->setProperty("sourceItem", QVariant::fromValue(src));
+        QVERIFY(b->property("hasSource").toBool());
+
+        // Bright-pass soft-knee math
+        auto bright = [b](double luma) {
+            QVariant out;
+            const bool ok = QMetaObject::invokeMethod(b, "extractBrightPass", Q_RETURN_ARG(QVariant, out), Q_ARG(QVariant, QVariant(luma)));
+            Q_ASSERT(ok);
+            return out.toReal();
+        };
+        auto aces = [b](double v) {
+            QVariant out;
+            const bool ok = QMetaObject::invokeMethod(b, "toneMapAces", Q_RETURN_ARG(QVariant, out), Q_ARG(QVariant, QVariant(v)));
+            Q_ASSERT(ok);
+            return out.toReal();
+        };
+
+        b->setProperty("threshold", 0.6);
+        b->setProperty("softKnee", 0.3);
+        b->setProperty("intensity", 1.0);
+        b->setProperty("enabledBloom", true);
+        QCOMPARE(bright(0.1), qreal(0.0));
+        QVERIFY(bright(0.6) > 0.0); // soft knee lifts energy smoothly at threshold
+        QVERIFY(bright(1.5) > bright(0.6));
+
+        // Disabled / zero intensity suppresses bright-pass cleanly
+        b->setProperty("enabledBloom", false);
+        QCOMPARE(bright(2.0), qreal(0.0));
+        b->setProperty("enabledBloom", true);
+        b->setProperty("intensity", 0.0);
+        QCOMPARE(bright(2.0), qreal(0.0));
+        b->setProperty("intensity", 1.0);
+
+        // ACES tone mapping compresses HDR highlights into (0, 1] monotonically
+        b->setProperty("toneMap", true);
+        b->setProperty("exposure", 1.0);
+        QCOMPARE(aces(0.0), qreal(0.0));
+        QVERIFY(aces(0.5) < aces(1.5));
+        QVERIFY(aces(1.5) < aces(10.0));
+        QVERIFY(aces(10.0) > 0.8 && aces(10.0) <= 1.0);
+
+        // NaN/Infinity/out-of-range clamping guards
+        const double nan = std::numeric_limits<double>::quiet_NaN();
+        const double inf = std::numeric_limits<double>::infinity();
+        b->setProperty("threshold", nan);
+        b->setProperty("softKnee", 9.0);
+        b->setProperty("intensity", -1.0);
+        b->setProperty("radius", 999.0);
+        b->setProperty("exposure", 0.01);
+        b->setProperty("tintStrength", inf);
+        QCOMPARE(b->property("safeThreshold").toReal(), qreal(0.55));
+        QCOMPARE(b->property("safeSoftKnee").toReal(), qreal(1.0));
+        QCOMPARE(b->property("safeIntensity").toReal(), qreal(0.0));
+        QCOMPARE(b->property("safeRadius").toReal(), qreal(64.0));
+        QCOMPARE(b->property("safeExposure").toReal(), qreal(0.25));
+        QCOMPARE(b->property("safeTintStrength").toReal(), qreal(0.0));
+        QVERIFY(std::isfinite(bright(nan)));
+        QVERIFY(std::isfinite(aces(inf)));
+
+        // 50x create/destroy lifecycle sanity
+        for (int i = 0; i < 50; ++i) {
+            auto *obj = createQml(engine, window->contentItem(),
+                "import QtQuick\nimport Hasu.Motion 1.0\nHdrBloom { width: 120; height: 60 }");
+            QPointer<QObject> guard(obj);
+            QVERIFY(guard);
+            delete obj;
+            QVERIFY(guard.isNull());
+        }
+
+        delete window;
+    }
+
+    void motionBlurContractsAndModes() {
+        QQmlApplicationEngine engine;
+        QQmlComponent comp(&engine);
+        comp.setData(QByteArrayLiteral(
+            "import QtQuick\nimport Hasu.Motion 1.0\n"
+            "Window {\n"
+            "  width: 480; height: 320; visible: true\n"
+            "  property alias src: target\n"
+            "  property alias blur: mb\n"
+            "  Rectangle { id: target; x: 10; y: 10; width: 180; height: 72; color: Theme.accent }\n"
+            "  MotionBlur { id: mb; width: 180; height: 72; velocityX: 30; velocityY: 0; strength: 0.8; maxBlurPx: 24 }\n"
+            "}\n"
+        ), QUrl(QStringLiteral("qrc:/motion_blur.qml")));
+        QVERIFY2(comp.status() == QQmlComponent::Ready, qPrintable(comp.errorString()));
+        auto *window = qobject_cast<QQuickWindow *>(comp.create());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+
+        auto *theme = getTheme(engine);
+        auto *src = window->property("src").value<QQuickItem *>();
+        auto *mb = window->property("blur").value<QQuickItem *>();
+        QVERIFY(theme && src && mb);
+
+        // No source initially, software fallback active offscreen, idle when stationary
+        QVERIFY(!mb->property("hasSource").toBool());
+        QVERIFY(!mb->property("shaderActive").toBool());
+        QVERIFY(!mb->property("trackingActive").toBool());
+
+        // Self-reference guard
+        mb->setProperty("sourceItem", QVariant::fromValue(mb));
+        QVERIFY(!mb->property("hasSource").toBool());
+
+        // Valid source activates capture cleanly without idle decay loop
+        mb->setProperty("sourceItem", QVariant::fromValue(src));
+        QVERIFY(mb->property("hasSource").toBool());
+        QVERIFY(!mb->property("trackingActive").toBool());
+
+        // Evaluate blur vectors across all 3 modes
+        auto evalVec = [mb](double u, double v) {
+            QVariant out;
+            const bool ok = QMetaObject::invokeMethod(mb, "evaluateBlurVector", Q_RETURN_ARG(QVariant, out),
+                Q_ARG(QVariant, QVariant(u)), Q_ARG(QVariant, QVariant(v)));
+            Q_ASSERT(ok);
+            return out.toMap();
+        };
+
+        // 1. Directional mode: constant vector along +X clamped to maxBlurPx
+        mb->setProperty("mode", QStringLiteral("directional"));
+        const QVariantMap dirV = evalVec(0.2, 0.2);
+        QVERIFY(dirV.value(QStringLiteral("dx")).toReal() > 0.0);
+        QCOMPARE(dirV.value(QStringLiteral("dy")).toReal(), qreal(0.0));
+        QVERIFY(dirV.value(QStringLiteral("magnitudePx")).toReal() <= 24.0001);
+
+        // 2. Radial mode: outward from center, zero at center
+        mb->setProperty("mode", QStringLiteral("radial"));
+        QCOMPARE(evalVec(0.5, 0.5).value(QStringLiteral("magnitudePx")).toReal(), qreal(0.0));
+        const QVariantMap radRight = evalVec(0.9, 0.5);
+        QVERIFY(radRight.value(QStringLiteral("dx")).toReal() > 0.0);
+        QVERIFY(std::abs(radRight.value(QStringLiteral("dy")).toReal()) < 0.001);
+
+        // 3. Spin mode: tangent vector around center, zero at center
+        mb->setProperty("mode", QStringLiteral("spin"));
+        QCOMPARE(evalVec(0.5, 0.5).value(QStringLiteral("magnitudePx")).toReal(), qreal(0.0));
+        const QVariantMap spinRight = evalVec(0.9, 0.5);
+        QVERIFY(std::abs(spinRight.value(QStringLiteral("dx")).toReal()) < 0.001);
+        QVERIFY(spinRight.value(QStringLiteral("dy")).toReal() > 0.0);
+
+        // Reduced motion & bypass snap effective velocity & blur to 0
+        theme->setProperty("reducedMotion", true);
+        QCOMPARE(mb->property("effectiveBlurPx").toReal(), qreal(0.0));
+        QCOMPARE(evalVec(0.9, 0.5).value(QStringLiteral("magnitudePx")).toReal(), qreal(0.0));
+        resetTheme(theme);
+
+        mb->setProperty("enabledBlur", false);
+        QCOMPARE(mb->property("effectiveBlurPx").toReal(), qreal(0.0));
+        mb->setProperty("enabledBlur", true);
+
+        // Moving sourceItem activates auto-tracking velocity
+        mb->setProperty("mode", QStringLiteral("directional"));
+        src->setProperty("x", 42.0);
+        QVERIFY(mb->property("trackingActive").toBool());
+        QVERIFY(mb->property("_autoVelX").toReal() > 0.0);
+
+        // NaN/Infinity/out-of-range clamping guards
+        const double nan = std::numeric_limits<double>::quiet_NaN();
+        const double inf = std::numeric_limits<double>::infinity();
+        mb->setProperty("velocityX", nan);
+        mb->setProperty("velocityY", 9999.0);
+        mb->setProperty("strength", 5.0);
+        mb->setProperty("maxBlurPx", 999.0);
+        mb->setProperty("samples", 99);
+        mb->setProperty("centerX", -1.0);
+        mb->setProperty("centerY", inf);
+        mb->setProperty("velocityScale", 99.0);
+        QCOMPARE(mb->property("safeVelocityX").toReal(), qreal(0.0));
+        QCOMPARE(mb->property("safeVelocityY").toReal(), qreal(2000.0));
+        QCOMPARE(mb->property("safeStrength").toReal(), qreal(1.0));
+        QCOMPARE(mb->property("safeMaxBlurPx").toReal(), qreal(96.0));
+        QCOMPARE(mb->property("safeSamples").toInt(), 25);
+        QCOMPARE(mb->property("safeCenterX").toReal(), qreal(0.0));
+        QCOMPARE(mb->property("safeCenterY").toReal(), qreal(0.5));
+        QCOMPARE(mb->property("safeVelocityScale").toReal(), qreal(4.0));
+        QVERIFY(std::isfinite(evalVec(nan, inf).value(QStringLiteral("magnitudePx")).toReal()));
+
+        // 50x create/destroy lifecycle sanity
+        for (int i = 0; i < 50; ++i) {
+            auto *obj = createQml(engine, window->contentItem(),
+                "import QtQuick\nimport Hasu.Motion 1.0\nMotionBlur { width: 120; height: 60 }");
+            QPointer<QObject> guard(obj);
+            QVERIFY(guard);
+            delete obj;
+            QVERIFY(guard.isNull());
+        }
+
+        delete window;
+    }
+
+    void colorGradingPresetsAndMath() {
+        QQmlApplicationEngine engine;
+        QQmlComponent comp(&engine);
+        comp.setData(QByteArrayLiteral(
+            "import QtQuick\nimport Hasu.Motion 1.0\n"
+            "Window {\n"
+            "  width: 480; height: 320; visible: true\n"
+            "  property alias src: target\n"
+            "  property alias grade: cg\n"
+            "  Rectangle { id: target; width: 240; height: 120; color: '#8866cc' }\n"
+            "  ColorGrading { id: cg; width: 240; height: 120; preset: 'neutral' }\n"
+            "}\n"
+        ), QUrl(QStringLiteral("qrc:/color_grade.qml")));
+        QVERIFY2(comp.status() == QQmlComponent::Ready, qPrintable(comp.errorString()));
+        auto *window = qobject_cast<QQuickWindow *>(comp.create());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+
+        auto *src = window->property("src").value<QQuickItem *>();
+        auto *cg = window->property("grade").value<QQuickItem *>();
+        QVERIFY(src && cg);
+
+        // No source initially, software fallback active offscreen, self-reference guarded
+        QVERIFY(!cg->property("hasSource").toBool());
+        QVERIFY(!cg->property("shaderActive").toBool());
+        cg->setProperty("sourceItem", QVariant::fromValue(cg));
+        QVERIFY(!cg->property("hasSource").toBool());
+        cg->setProperty("sourceItem", QVariant::fromValue(src));
+        QVERIFY(cg->property("hasSource").toBool());
+
+        // All 7 presets valid; unknown returns null/false
+        const QStringList presets = cg->property("presetNames").toStringList();
+        QCOMPARE(presets.size(), 7);
+        for (const QString &name : presets) {
+            QVariant data;
+            QVERIFY(QMetaObject::invokeMethod(cg, "presetData", Q_RETURN_ARG(QVariant, data), Q_ARG(QVariant, QVariant(name))));
+            QCOMPARE(data.toMap().value(QStringLiteral("name")).toString(), name);
+        }
+        QVariant badApply;
+        QVERIFY(QMetaObject::invokeMethod(cg, "applyPreset", Q_RETURN_ARG(QVariant, badApply), Q_ARG(QVariant, QVariant(QStringLiteral("sepiaX")))));
+        QVERIFY(!badApply.toBool());
+
+        // Override + applyPreset resets channel back to preset
+        cg->setProperty("exposure", 1.5);
+        QVariant okApply;
+        QVERIFY(QMetaObject::invokeMethod(cg, "applyPreset", Q_RETURN_ARG(QVariant, okApply), Q_ARG(QVariant, QVariant(QStringLiteral("noir")))));
+        QVERIFY(okApply.toBool());
+        QCOMPARE(cg->property("preset").toString(), QStringLiteral("noir"));
+        QCOMPARE(cg->property("safeSaturation").toReal(), qreal(0.0));
+
+        // Analytical color math verification
+        auto evalGrade = [cg](double r, double g, double b) {
+            QVariant out;
+            const bool ok = QMetaObject::invokeMethod(cg, "evaluateGrade", Q_RETURN_ARG(QVariant, out),
+                Q_ARG(QVariant, QVariant(r)), Q_ARG(QVariant, QVariant(g)), Q_ARG(QVariant, QVariant(b)));
+            Q_ASSERT(ok);
+            return out.toMap();
+        };
+
+        // Neutral identity preserves color
+        QVERIFY(QMetaObject::invokeMethod(cg, "applyPreset", Q_RETURN_ARG(QVariant, okApply), Q_ARG(QVariant, QVariant(QStringLiteral("neutral")))));
+        const QVariantMap id = evalGrade(0.3, 0.5, 0.7);
+        QVERIFY(std::abs(id.value(QStringLiteral("r")).toReal() - 0.3) < 0.002);
+        QVERIFY(std::abs(id.value(QStringLiteral("g")).toReal() - 0.5) < 0.002);
+        QVERIFY(std::abs(id.value(QStringLiteral("b")).toReal() - 0.7) < 0.002);
+
+        // Exposure +1 EV brightens, -1 EV darkens
+        cg->setProperty("exposure", 1.0);
+        const QVariantMap bright = evalGrade(0.4, 0.4, 0.4);
+        cg->setProperty("exposure", -1.0);
+        const QVariantMap dark = evalGrade(0.4, 0.4, 0.4);
+        QVERIFY(bright.value(QStringLiteral("r")).toReal() > 0.4);
+        QVERIFY(dark.value(QStringLiteral("r")).toReal() < 0.4);
+        cg->setProperty("exposure", 0.0);
+
+        // Temperature warms (+red/-blue) vs cools (+blue/-red)
+        cg->setProperty("temperature", 0.6);
+        const QVariantMap warm = evalGrade(0.5, 0.5, 0.5);
+        QVERIFY(warm.value(QStringLiteral("r")).toReal() > warm.value(QStringLiteral("b")).toReal());
+        cg->setProperty("temperature", -0.6);
+        const QVariantMap cool = evalGrade(0.5, 0.5, 0.5);
+        QVERIFY(cool.value(QStringLiteral("b")).toReal() > cool.value(QStringLiteral("r")).toReal());
+        cg->setProperty("temperature", 0.0);
+
+        // Saturation == 0 yields grayscale
+        cg->setProperty("saturation", 0.0);
+        const QVariantMap gray = evalGrade(0.8, 0.2, 0.4);
+        QVERIFY(std::abs(gray.value(QStringLiteral("r")).toReal() - gray.value(QStringLiteral("g")).toReal()) < 0.002);
+        QVERIFY(std::abs(gray.value(QStringLiteral("g")).toReal() - gray.value(QStringLiteral("b")).toReal()) < 0.002);
+
+        // Bypass returns exact original color
+        cg->setProperty("enabledGrade", false);
+        const QVariantMap bypassed = evalGrade(0.8, 0.2, 0.4);
+        QCOMPARE(bypassed.value(QStringLiteral("r")).toReal(), qreal(0.8));
+        QCOMPARE(bypassed.value(QStringLiteral("g")).toReal(), qreal(0.2));
+        QCOMPARE(bypassed.value(QStringLiteral("b")).toReal(), qreal(0.4));
+        cg->setProperty("enabledGrade", true);
+
+        // NaN/Infinity/out-of-range clamping guards
+        const double nan = std::numeric_limits<double>::quiet_NaN();
+        const double inf = std::numeric_limits<double>::infinity();
+        cg->setProperty("exposure", 99.0);
+        cg->setProperty("temperature", nan);
+        cg->setProperty("tint", -5.0);
+        cg->setProperty("contrast", 0.0);
+        cg->setProperty("saturation", inf);
+        cg->setProperty("vibrance", 5.0);
+        cg->setProperty("gradeStrength", -1.0);
+        cg->setProperty("vignette", 9.0);
+        cg->setProperty("grain", 9.0);
+        cg->setProperty("splitPosition", nan);
+        QCOMPARE(cg->property("safeExposure").toReal(), qreal(3.0));
+        QCOMPARE(cg->property("safeTemperature").toReal(), qreal(0.0));
+        QCOMPARE(cg->property("safeTint").toReal(), qreal(-1.0));
+        QCOMPARE(cg->property("safeContrast").toReal(), qreal(0.25));
+        QCOMPARE(cg->property("safeSaturation").toReal(), qreal(1.0));
+        QCOMPARE(cg->property("safeVibrance").toReal(), qreal(1.0));
+        QCOMPARE(cg->property("safeGradeStrength").toReal(), qreal(0.0));
+        QCOMPARE(cg->property("safeVignette").toReal(), qreal(1.0));
+        QCOMPARE(cg->property("safeGrain").toReal(), qreal(0.25));
+        QCOMPARE(cg->property("safeSplitPosition").toReal(), qreal(1.0));
+        const QVariantMap guarded = evalGrade(nan, inf, -2.0);
+        QVERIFY(std::isfinite(guarded.value(QStringLiteral("r")).toReal()));
+        QVERIFY(std::isfinite(guarded.value(QStringLiteral("g")).toReal()));
+        QVERIFY(std::isfinite(guarded.value(QStringLiteral("b")).toReal()));
+
+        // 50x create/destroy lifecycle sanity
+        for (int i = 0; i < 50; ++i) {
+            auto *obj = createQml(engine, window->contentItem(),
+                "import QtQuick\nimport Hasu.Motion 1.0\nColorGrading { width: 120; height: 60; preset: 'cyberpunk' }");
+            QPointer<QObject> guard(obj);
+            QVERIFY(guard);
+            delete obj;
+            QVERIFY(guard.isNull());
+        }
+
+        delete window;
+    }
 };
 
 QTEST_MAIN(Interaction)
